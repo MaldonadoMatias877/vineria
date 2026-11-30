@@ -92,11 +92,70 @@ Genera `Frontend/dist`.
 
 ## Producción
 
-Pendiente de configurar en el servidor:
+Plantillas listas en `deploy/`:
 
-- Servir `Frontend/dist` con nginx y SPA fallback (`try_files $uri $uri/ /index.html`).
-- Redirigir `/api/` a `127.0.0.1:8000` mediante proxy inverso.
-- Ejecutar uvicorn sin `--reload` como servicio systemd.
-- Agregar HTTPS con certbot.
+- `deploy/nginx/vineria.conf`: sitio nginx con SPA fallback, proxy `/api/` y `/health`.
+- `deploy/systemd/vineria-api.service`: uvicorn sin `--reload`, 2 workers, `--proxy-headers`.
 
-El CORS se ajusta con `ALLOWED_ORIGINS` en `backend/.env`. Las contraseñas se guardan con PBKDF2 y los usuarios/productos se persisten en PostgreSQL.
+### Pasos en un VPS Linux (Ubuntu/Debian)
+
+1. Instalar dependencias del sistema:
+
+```bash
+sudo apt update
+sudo apt install -y python3-venv python3-dev nginx postgresql postgresql-client certbot python3-certbot-nginx
+```
+
+2. Copiar el código a `/var/www/vineria` (sin `node_modules/` ni `backend/.venv/` de Windows) y configurar:
+
+```bash
+cd /var/www/vineria
+corepack enable
+pnpm install --frozen-lockfile
+pnpm --dir Frontend install --frozen-lockfile
+python3 -m venv backend/.venv
+backend/.venv/bin/pip install -r backend/requirements.txt
+cp backend/.env.example backend/.env
+# editar backend/.env con DATABASE_URL, ALLOWED_ORIGINS y límites
+```
+
+3. Crear la base `inventarioAndrea`, migrar y cargar productos:
+
+```bash
+sudo -u postgres psql -c 'CREATE DATABASE "inventarioAndrea";'
+backend/.venv/bin/alembic -c backend/alembic.ini upgrade head
+backend/.venv/bin/python backend/seed.py
+pnpm --dir Frontend build
+```
+
+4. Instalar el servicio API:
+
+```bash
+sudo cp deploy/systemd/vineria-api.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now vineria-api
+sudo systemctl status vineria-api
+```
+
+5. Instalar nginx:
+
+```bash
+sudo cp deploy/nginx/vineria.conf /etc/nginx/sites-available/vineria
+sudo ln -s /etc/nginx/sites-available/vineria /etc/nginx/sites-enabled/vineria
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+6. HTTPS con Let's Encrypt (requiere dominio apuntando al VPS y puertos 80/443 abiertos):
+
+```bash
+sudo certbot --nginx -d TU_DOMINIO -d www.TU_DOMINIO
+sudo certbot renew --dry-run
+```
+
+### Concurrencia y endurecimiento
+
+- **Pool DB**: `DB_POOL_SIZE` y `DB_MAX_OVERFLOW` por proceso. Dimensionar para que `workers * (DB_POOL_SIZE + DB_MAX_OVERFLOW) < max_connections` de PostgreSQL.
+- **Rate limit**: `RATE_LIMIT_INGRESO` y `RATE_LIMIT_REGISTRO` (slowapi). Detrás de nginx, uvicorn debe ejecutarse con `--proxy-headers --forwarded-allow-ips 127.0.0.1`.
+- **Registro**: maneja `IntegrityError` para devolver 409 ante carreras por email duplicado.
+- **Productos**: respuesta con `Cache-Control: public, max-age=60`.
+- **CORS**: configurar `ALLOWED_ORIGINS` con el dominio HTTPS de producción.

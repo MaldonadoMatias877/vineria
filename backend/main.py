@@ -2,9 +2,12 @@ import hashlib
 import os
 import secrets
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -19,7 +22,24 @@ ORIGENES_PERMITIDOS = (
     else _ORIGENES_DEV
 )
 
+LIMITE_INGRESO = os.getenv("RATE_LIMIT_INGRESO", "10/minute")
+LIMITE_REGISTRO = os.getenv("RATE_LIMIT_REGISTRO", "5/minute")
+
+
+def _clave_rate_limit(request: Request) -> str:
+    # Detrás de nginx usar --proxy-headers para que request.client.host sea confiable.
+    reenviado = request.headers.get("x-forwarded-for", "")
+    if reenviado:
+        return reenviado.split(",")[0].strip()
+    if request.client and request.client.host:
+        return request.client.host
+    return "desconocido"
+
+
+limiter = Limiter(key_func=_clave_rate_limit)
 app = FastAPI(title="MI API")
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 app.add_middleware(
     CORSMiddleware,
@@ -79,14 +99,18 @@ def health(db: Session = Depends(get_db)) -> dict[str, str]:
 
 
 @app.get("/api/productos", response_model=list[Producto])
-def listar_productos(db: Session = Depends(get_db)) -> list[Producto]:
+def listar_productos(
+    response: Response, db: Session = Depends(get_db)
+) -> list[Producto]:
     productos = db.scalars(select(ProductoDB).order_by(ProductoDB.id)).all()
+    response.headers["Cache-Control"] = "public, max-age=60"
     return [_a_producto(producto) for producto in productos]
 
 
 @app.post("/api/usuarios", response_model=Usuario, status_code=201)
+@limiter.limit(LIMITE_REGISTRO)
 def registrar_usuario(
-    datos: UsuarioCrear, db: Session = Depends(get_db)
+    request: Request, datos: UsuarioCrear, db: Session = Depends(get_db)
 ) -> Usuario:
     email = datos.email.lower().strip()
 
@@ -100,14 +124,22 @@ def registrar_usuario(
         password_hash=_crear_hash(datos.password),
     )
     db.add(usuario)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        # Protección ante carrera: dos registros simultáneos con el mismo email.
+        raise HTTPException(status_code=409, detail="Ese email ya está registrado")
     db.refresh(usuario)
 
     return _a_publico(usuario)
 
 
 @app.post("/api/ingresar", response_model=Usuario)
-def ingresar(datos: UsuarioIngreso, db: Session = Depends(get_db)) -> Usuario:
+@limiter.limit(LIMITE_INGRESO)
+def ingresar(
+    request: Request, datos: UsuarioIngreso, db: Session = Depends(get_db)
+) -> Usuario:
     email = datos.email.lower().strip()
     usuario = db.scalar(select(UsuarioDB).where(UsuarioDB.email == email))
 
