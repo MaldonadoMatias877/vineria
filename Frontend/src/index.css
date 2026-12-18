@@ -40,6 +40,12 @@ body {
   min-height: 100svh;
 }
 
+.sesion-cargando {
+  padding: 48px 24px;
+  text-align: center;
+  color: var(--texto-suave);
+}
+
 .inicio {
   display: flex;
   flex-direction: column;

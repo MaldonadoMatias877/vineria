@@ -8,10 +8,16 @@ from sqlalchemy.orm import sessionmaker
 # En desarrollo se lee backend/.env; en producción lo inyecta systemd.
 load_dotenv(Path(__file__).parent / ".env")
 
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "postgresql+psycopg://postgres:postgres@127.0.0.1:5432/inventarioAndrea",
-)
+APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
+ES_PRODUCCION = APP_ENV in {"prod", "production"}
+DATABASE_URL = os.getenv("DATABASE_URL")
+
+if not DATABASE_URL:
+    if ES_PRODUCCION:
+        raise RuntimeError("DATABASE_URL es obligatoria cuando APP_ENV=production")
+    DATABASE_URL = (
+        "postgresql+psycopg://postgres:postgres@127.0.0.1:5432/inventarioAndrea"
+    )
 
 
 def _env_int(nombre: str, predeterminado: int) -> int:

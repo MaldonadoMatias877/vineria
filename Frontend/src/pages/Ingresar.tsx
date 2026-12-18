@@ -2,11 +2,11 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ingresarUsuario } from '../api/usuarios';
-import type { Usuario } from '../types/usuario';
+import type { SesionIniciada } from '../types/usuario';
 import './Auth.css';
 
 interface IngresarProps {
-  onIngresar: (usuario: Usuario) => void;
+  onIngresar: (sesion: SesionIniciada) => void;
 }
 
 function Ingresar({ onIngresar }: IngresarProps) {
@@ -27,8 +27,8 @@ function Ingresar({ onIngresar }: IngresarProps) {
     setEnviando(true);
 
     try {
-      const usuario = await ingresarUsuario({ email, password });
-      onIngresar(usuario);
+      const sesion = await ingresarUsuario({ email, password });
+      onIngresar(sesion);
       navigate('/', { replace: true });
     } catch (fallo) {
       setError(

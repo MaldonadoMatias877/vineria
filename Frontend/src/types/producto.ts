@@ -11,4 +11,6 @@ export interface Producto {
   category: string;
   image: string;
   rating: Valoracion;
+  en_oferta?: boolean;
+  precio_oferta?: number | null;
 }

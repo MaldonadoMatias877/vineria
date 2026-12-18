@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import CarritoResumen from '../components/CarritoResumen';
+import CarruselOfertas from '../components/CarruselOfertas';
 import ProductGrid from '../components/ProductGrid';
 import type { Usuario } from '../types/usuario';
 import './Home.css';
@@ -23,10 +24,15 @@ interface HomeProps {
 function Home({ usuario, onSalir }: HomeProps) {
   const [categoriaActiva, setCategoriaActiva] = useState<Categoria | null>(null);
   const [menuAbierto, setMenuAbierto] = useState(false);
+  const productosRef = useRef<HTMLElement>(null);
 
   function seleccionarCategoria(categoria: Categoria) {
-    setCategoriaActiva((actual) => (actual === categoria ? null : categoria));
+    const nueva = categoriaActiva === categoria ? null : categoria;
+    setCategoriaActiva(nueva);
     setMenuAbierto(false);
+    if (nueva) {
+      productosRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   }
 
   function claseBoton(categoria: Categoria) {
@@ -43,11 +49,16 @@ function Home({ usuario, onSalir }: HomeProps) {
   return (
     <main className="inicio">
       <div className="inicio__barra">
-        <h1 className="inicio__kicker">Vinería Andrea</h1>
+        <h1 className="inicio__kicker">Vinería Gonzalito</h1>
 
         {usuario ? (
           <div className="inicio__acciones">
             <span className="inicio__saludo">Hola, {usuario.nombre}</span>
+            {usuario.es_admin && (
+              <Link to="/admin" className="boton boton--secundario">
+                Administrar
+              </Link>
+            )}
             <button
               type="button"
               className="boton boton--secundario"
@@ -121,11 +132,15 @@ function Home({ usuario, onSalir }: HomeProps) {
         </div>
       </nav>
 
+      <CarruselOfertas />
+
       <CarritoResumen usuario={usuario} />
-      <ProductGrid
-        categoria={categoriaActiva}
-        onLimpiarFiltro={() => setCategoriaActiva(null)}
-      />
+      <section ref={productosRef} className="productos-seccion">
+        <ProductGrid
+          categoria={categoriaActiva}
+          onLimpiarFiltro={() => setCategoriaActiva(null)}
+        />
+      </section>
     </main>
   );
 }

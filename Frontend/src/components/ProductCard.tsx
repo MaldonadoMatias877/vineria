@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useCarrito } from '../carrito/useCarrito';
-import { formatearPrecio } from '../formato';
+import { formatearPrecio, precioEfectivo } from '../formato';
 import type { Producto } from '../types/producto';
 import { crearLinkWhatsapp } from '../whatsapp';
 import './ProductCard.css';
@@ -35,13 +35,16 @@ function ProductCard({ producto }: ProductCardProps) {
 
   const linkConsulta = crearLinkWhatsapp(
     `Hola, quisiera consultar por: ${producto.title} (${formatearPrecio.format(
-      producto.price,
+      precioEfectivo(producto),
     )}).`,
   );
 
   return (
     <article className="producto">
       <div className="producto__imagen">
+        {producto.en_oferta && producto.precio_oferta != null && (
+          <span className="producto__badge">Oferta</span>
+        )}
         <img
           src={producto.image}
           alt={producto.title}
@@ -59,9 +62,16 @@ function ProductCard({ producto }: ProductCardProps) {
 
       <footer className="producto__pie">
         <div className="producto__detalle">
-          <strong className="producto__precio">
-            {formatearPrecio.format(producto.price)}
-          </strong>
+          <div className="producto__precios">
+            {producto.en_oferta && producto.precio_oferta != null && (
+              <span className="producto__precio-anterior">
+                {formatearPrecio.format(producto.price)}
+              </span>
+            )}
+            <strong className="producto__precio">
+              {formatearPrecio.format(precioEfectivo(producto))}
+            </strong>
+          </div>
           <span className="producto__valoracion">
             <span aria-hidden="true">★</span> {producto.rating.rate.toFixed(1)}
             <span className="producto__valoracion-conteo">

@@ -1,4 +1,4 @@
-import type { DatosIngreso, NuevoUsuario, Usuario } from '../types/usuario';
+import type { DatosIngreso, NuevoUsuario, SesionIniciada, Usuario } from '../types/usuario';
 
 const API_BASE = '/api';
 
@@ -34,6 +34,7 @@ async function leerError(respuesta: Response): Promise<string> {
 export async function registrarUsuario(datos: NuevoUsuario): Promise<Usuario> {
   const respuesta = await fetch(`${API_BASE}/usuarios`, {
     method: 'POST',
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(datos),
   });
@@ -45,13 +46,40 @@ export async function registrarUsuario(datos: NuevoUsuario): Promise<Usuario> {
   return (await respuesta.json()) as Usuario;
 }
 
-export async function ingresarUsuario(datos: DatosIngreso): Promise<Usuario> {
+export async function ingresarUsuario(datos: DatosIngreso): Promise<SesionIniciada> {
   const respuesta = await fetch(`${API_BASE}/ingresar`, {
     method: 'POST',
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(datos),
   });
 
+  if (!respuesta.ok) {
+    throw new Error(await leerError(respuesta));
+  }
+
+  return (await respuesta.json()) as SesionIniciada;
+}
+
+export async function cerrarSesionApi(): Promise<void> {
+  try {
+    await fetch(`${API_BASE}/salir`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+  } catch {
+    // Si falla, el estado local se limpia igual.
+  }
+}
+
+export async function obtenerSesionActual(): Promise<Usuario | null> {
+  const respuesta = await fetch(`${API_BASE}/sesion/actual`, {
+    credentials: 'include',
+  });
+
+  if (respuesta.status === 401) {
+    return null;
+  }
   if (!respuesta.ok) {
     throw new Error(await leerError(respuesta));
   }

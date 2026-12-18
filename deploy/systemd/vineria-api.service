@@ -1,5 +1,5 @@
 [Unit]
-Description=Vineria Andrea API
+Description=Vineria Gonzalito API
 After=network.target postgresql.service
 
 [Service]
@@ -9,6 +9,8 @@ Group=www-data
 WorkingDirectory=/var/www/vineria
 EnvironmentFile=/var/www/vineria/backend/.env
 Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+UMask=0077
 ExecStart=/var/www/vineria/backend/.venv/bin/uvicorn main:app \
     --app-dir /var/www/vineria/backend \
     --host 127.0.0.1 \
@@ -22,6 +24,8 @@ RestartSec=3
 # Endurecimiento básico
 NoNewPrivileges=true
 PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
 
 [Install]
 WantedBy=multi-user.target

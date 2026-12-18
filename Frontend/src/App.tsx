@@ -1,24 +1,50 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import BotonVolverArriba from './components/BotonVolverArriba';
 import BotonWhatsapp from './components/BotonWhatsapp';
+import Admin from './pages/Admin';
 import Home from './pages/Home';
 import Ingresar from './pages/Ingresar';
 import Registro from './pages/Registro';
-import { borrarSesion, guardarSesion, leerSesion } from './sesion';
-import type { Usuario } from './types/usuario';
+import { cerrarSesionApi, obtenerSesionActual } from './api/usuarios';
+import { limpiarSesionLegacy } from './sesion';
+import type { SesionIniciada } from './types/usuario';
 
 function App() {
-  const [usuario, setUsuario] = useState<Usuario | null>(() => leerSesion());
+  const [usuario, setUsuario] = useState<SesionIniciada['usuario'] | null>(null);
+  const [verificandoSesion, setVerificandoSesion] = useState(true);
 
-  function iniciarSesion(datos: Usuario) {
-    guardarSesion(datos);
-    setUsuario(datos);
+  useEffect(() => {
+    let vigente = true;
+    limpiarSesionLegacy();
+
+    obtenerSesionActual()
+      .then((actual) => {
+        if (vigente) setUsuario(actual);
+      })
+      .catch(() => {
+        if (vigente) setUsuario(null);
+      })
+      .finally(() => {
+        if (vigente) setVerificandoSesion(false);
+      });
+
+    return () => {
+      vigente = false;
+    };
+  }, []);
+
+  function iniciarSesion(sesion: SesionIniciada) {
+    setUsuario(sesion.usuario);
   }
 
   function cerrarSesion() {
-    borrarSesion();
+    void cerrarSesionApi();
     setUsuario(null);
+  }
+
+  if (verificandoSesion) {
+    return <p className="sesion-cargando">Cargando…</p>;
   }
 
   return (
@@ -39,6 +65,16 @@ function App() {
               <Navigate to="/" replace />
             ) : (
               <Ingresar onIngresar={iniciarSesion} />
+            )
+          }
+        />
+        <Route
+          path="/admin"
+          element={
+            usuario?.es_admin ? (
+              <Admin />
+            ) : (
+              <Navigate to="/" replace />
             )
           }
         />

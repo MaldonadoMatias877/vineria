@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { precioEfectivo } from '../formato';
 import { CarritoContext } from './contexto';
 import type { ItemCarrito } from './contexto';
 import type { Producto } from '../types/producto';
@@ -93,7 +94,7 @@ export function CarritoProvider({ children }: { children: ReactNode }) {
       items,
       cantidadTotal: items.reduce((suma, item) => suma + item.cantidad, 0),
       total: items.reduce(
-        (suma, item) => suma + item.producto.price * item.cantidad,
+        (suma, item) => suma + precioEfectivo(item.producto) * item.cantidad,
         0,
       ),
       agregar,

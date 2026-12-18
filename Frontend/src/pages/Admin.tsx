@@ -1,0 +1,290 @@
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { crearProducto, eliminarProducto, obtenerProductos } from '../api/productos';
+import type { ProductoNuevo } from '../api/productos';
+import { formatearPrecio } from '../formato';
+import type { Producto } from '../types/producto';
+import './Admin.css';
+
+const CATEGORIAS = ['Vinos', 'Cervezas', 'Gaseosas', 'Jugos', 'Energizantes'] as const;
+
+const FORM_INICIAL: ProductoNuevo = {
+  title: '',
+  price: 0,
+  description: '',
+  category: 'Vinos',
+  image: '/imagenes/',
+  rating: { rate: 4.0, count: 0 },
+  en_oferta: false,
+  precio_oferta: null,
+};
+
+function Admin() {
+  const [productos, setProductos] = useState<Producto[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  const [form, setForm] = useState<ProductoNuevo>(FORM_INICIAL);
+  const [mensaje, setMensaje] = useState<string | null>(null);
+
+  async function cargarProductos() {
+    setCargando(true);
+    setError(null);
+    try {
+      const datos = await obtenerProductos();
+      setProductos(datos);
+    } catch (fallo) {
+      setError(fallo instanceof Error ? fallo.message : 'No se pudieron cargar los productos');
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  useEffect(() => {
+    void cargarProductos();
+  }, []);
+
+  function actualizarCampo<K extends keyof ProductoNuevo>(campo: K, valor: ProductoNuevo[K]) {
+    setForm((actual) => ({ ...actual, [campo]: valor }));
+  }
+
+  async function alCrear(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    setError(null);
+    setMensaje(null);
+    setGuardando(true);
+
+    try {
+      const creado = await crearProducto(
+        {
+          ...form,
+          title: form.title.trim(),
+          description: form.description.trim(),
+          category: form.category.trim(),
+          image: form.image.trim(),
+          price: Number(form.price),
+          precio_oferta:
+            form.en_oferta && form.precio_oferta != null && form.precio_oferta !== 0
+              ? Number(form.precio_oferta)
+              : null,
+        },
+      );
+      setProductos((actual) => [...actual, creado].sort((a, b) => a.id - b.id));
+      setForm(FORM_INICIAL);
+      setMensaje(`Producto "${creado.title}" creado correctamente.`);
+    } catch (fallo) {
+      setError(fallo instanceof Error ? fallo.message : 'No se pudo crear el producto');
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  async function alEliminar(producto: Producto) {
+    const confirmado = window.confirm(
+      `¿Eliminar "${producto.title}" del catálogo? (borrado lógico)`,
+    );
+    if (!confirmado) return;
+
+    setError(null);
+    setMensaje(null);
+    try {
+      await eliminarProducto(producto.id);
+      setProductos((actual) => actual.filter((p) => p.id !== producto.id));
+      setMensaje(`Producto "${producto.title}" eliminado del catálogo.`);
+    } catch (fallo) {
+      setError(fallo instanceof Error ? fallo.message : 'No se pudo eliminar el producto');
+    }
+  }
+
+  return (
+    <main className="admin">
+      <div className="admin__barra">
+        <div>
+          <p className="admin__eyebrow">Panel</p>
+          <h1 className="admin__titulo">Administrar productos</h1>
+        </div>
+        <Link to="/" className="boton boton--secundario">
+          Volver a la tienda
+        </Link>
+      </div>
+
+      {mensaje && <p className="admin__mensaje admin__mensaje--ok">{mensaje}</p>}
+      {error && <p className="admin__mensaje admin__mensaje--error" role="alert">{error}</p>}
+
+      <section className="admin__panel" aria-labelledby="crear-producto">
+        <h2 id="crear-producto" className="admin__subtitulo">Nuevo producto</h2>
+        <form className="admin__form" onSubmit={alCrear}>
+          <label className="campo">
+            <span>Nombre</span>
+            <input
+              value={form.title}
+              onChange={(e) => actualizarCampo('title', e.target.value)}
+              required
+              maxLength={120}
+            />
+          </label>
+
+          <label className="campo">
+            <span>Categoría</span>
+            <select
+              value={form.category}
+              onChange={(e) => actualizarCampo('category', e.target.value)}
+            >
+              {CATEGORIAS.map((cat) => (
+                <option key={cat} value={cat}>{cat}</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="campo">
+            <span>Precio (ARS)</span>
+            <input
+              type="number"
+              min={1}
+              step="0.01"
+              value={form.price || ''}
+              onChange={(e) => actualizarCampo('price', Number(e.target.value))}
+              required
+            />
+          </label>
+
+          <label className="campo">
+            <span>Imagen (ruta)</span>
+            <input
+              value={form.image}
+              onChange={(e) => actualizarCampo('image', e.target.value)}
+              placeholder="/imagenes/ejemplo.webp"
+              required
+              maxLength={255}
+            />
+          </label>
+
+          <label className="campo campo--full">
+            <span>Descripción</span>
+            <textarea
+              value={form.description}
+              onChange={(e) => actualizarCampo('description', e.target.value)}
+              required
+              rows={3}
+            />
+          </label>
+
+          <label className="campo">
+            <span>Rating (0-5)</span>
+            <input
+              type="number"
+              min={0}
+              max={5}
+              step="0.1"
+              value={form.rating.rate}
+              onChange={(e) =>
+                actualizarCampo('rating', { ...form.rating, rate: Number(e.target.value) })
+              }
+            />
+          </label>
+
+          <label className="campo">
+            <span>Cantidad de reseñas</span>
+            <input
+              type="number"
+              min={0}
+              step="1"
+              value={form.rating.count}
+              onChange={(e) =>
+                actualizarCampo('rating', { ...form.rating, count: Number(e.target.value) })
+              }
+            />
+          </label>
+
+          <label className="campo campo--check">
+            <input
+              type="checkbox"
+              checked={form.en_oferta}
+              onChange={(e) => actualizarCampo('en_oferta', e.target.checked)}
+            />
+            <span>En oferta</span>
+          </label>
+
+          <label className="campo">
+            <span>Precio oferta (ARS)</span>
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              value={form.precio_oferta ?? ''}
+              onChange={(e) =>
+                actualizarCampo(
+                  'precio_oferta',
+                  e.target.value === '' ? null : Number(e.target.value),
+                )
+              }
+              disabled={!form.en_oferta}
+            />
+          </label>
+
+          <div className="admin__form-acciones">
+            <button type="submit" className="boton boton--primario" disabled={guardando}>
+              {guardando ? 'Guardando…' : 'Crear producto'}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section className="admin__panel" aria-labelledby="listado-productos">
+        <h2 id="listado-productos" className="admin__subtitulo">Productos activos</h2>
+        {cargando ? (
+          <p className="estado">Cargando productos…</p>
+        ) : productos.length === 0 ? (
+          <p className="estado">No hay productos activos.</p>
+        ) : (
+          <div className="admin__tabla-wrap">
+            <table className="admin__tabla">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Producto</th>
+                  <th>Categoría</th>
+                  <th>Precio</th>
+                  <th>Oferta</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {productos.map((producto) => (
+                  <tr key={producto.id}>
+                    <td>{producto.id}</td>
+                    <td>
+                      <div className="admin__producto">
+                        <img src={producto.image} alt="" className="admin__thumb" />
+                        <span>{producto.title}</span>
+                      </div>
+                    </td>
+                    <td>{producto.category}</td>
+                    <td>{formatearPrecio.format(producto.price)}</td>
+                    <td>
+                      {producto.en_oferta && producto.precio_oferta != null
+                        ? formatearPrecio.format(producto.precio_oferta)
+                        : '—'}
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="admin__eliminar"
+                        onClick={() => void alEliminar(producto)}
+                      >
+                        Eliminar
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </main>
+  );
+}
+
+export default Admin;

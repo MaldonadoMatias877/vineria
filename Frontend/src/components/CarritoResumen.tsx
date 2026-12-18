@@ -1,6 +1,6 @@
 import type { ItemCarrito } from '../carrito/contexto';
 import { useCarrito } from '../carrito/useCarrito';
-import { formatearPrecio } from '../formato';
+import { formatearPrecio, precioEfectivo } from '../formato';
 import type { Usuario } from '../types/usuario';
 import { crearLinkWhatsapp } from '../whatsapp';
 import './CarritoResumen.css';
@@ -19,7 +19,7 @@ function armarMensajePedido(
     ...items.map(
       ({ producto, cantidad }) =>
         `• ${cantidad} x ${producto.title} — ${formatearPrecio.format(
-          producto.price * cantidad,
+          precioEfectivo(producto) * cantidad,
         )}`,
     ),
     `Total: ${formatearPrecio.format(total)}`,
@@ -69,7 +69,7 @@ function CarritoResumen({ usuario }: CarritoResumenProps) {
             <div className="carrito__detalle">
               <span className="carrito__nombre">{producto.title}</span>
               <span className="carrito__precio">
-                {formatearPrecio.format(producto.price * cantidad)}
+                {formatearPrecio.format(precioEfectivo(producto) * cantidad)}
               </span>
             </div>
 

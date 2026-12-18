@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +17,27 @@ if (!existsSync(rutaPython)) {
   console.error('Linux/macOS: python3 -m venv backend/.venv');
   console.error('Luego: <venv> -m pip install -r backend/requirements.txt');
   process.exit(1);
+}
+
+console.log('Aplicando migraciones de base de datos...');
+const migracion = spawnSync(
+  rutaPython,
+  ['-m', 'alembic', '-c', 'backend/alembic.ini', 'upgrade', 'head'],
+  {
+    cwd: raiz,
+    stdio: 'inherit',
+    env: process.env,
+  },
+);
+
+if (migracion.error) {
+  console.error('No se pudo ejecutar la migración:', migracion.error);
+  process.exit(1);
+}
+
+if (migracion.status !== 0) {
+  console.error('Falló la migración de base de datos. El backend no se iniciará.');
+  process.exit(migracion.status ?? 1);
 }
 
 const hijo = spawn(

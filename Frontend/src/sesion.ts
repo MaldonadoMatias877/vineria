@@ -1,23 +1,13 @@
-import type { Usuario } from './types/usuario';
+// La sesión ya no se guarda en localStorage: vive en una cookie HttpOnly.
+// Esta limpieza elimina tokens viejos de versiones anteriores.
+const CLAVES_LEGADAS = ['vineria:sesion', 'vineria:usuario'];
 
-const CLAVE_SESION = 'vineria:usuario';
-
-export function leerSesion(): Usuario | null {
-  try {
-    const crudo = localStorage.getItem(CLAVE_SESION);
-    if (!crudo) {
-      return null;
+export function limpiarSesionLegacy(): void {
+  for (const clave of CLAVES_LEGADAS) {
+    try {
+      localStorage.removeItem(clave);
+    } catch {
+      // localStorage puede estar deshabilitado; no es crítico.
     }
-    return JSON.parse(crudo) as Usuario;
-  } catch {
-    return null;
   }
-}
-
-export function guardarSesion(usuario: Usuario): void {
-  localStorage.setItem(CLAVE_SESION, JSON.stringify(usuario));
-}
-
-export function borrarSesion(): void {
-  localStorage.removeItem(CLAVE_SESION);
 }

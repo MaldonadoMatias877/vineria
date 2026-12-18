@@ -1,4 +1,4 @@
-# Vineria Andrea
+# Vinería Gonzalito
 
 Aplicación de vinilería: frontend React + Vite y backend FastAPI con PostgreSQL.
 
@@ -30,7 +30,7 @@ Si el número de WhatsApp sigue siendo el placeholder, los botones permanecen oc
 ### Windows (PowerShell)
 
 ```powershell
-cd C:\Proyectos\Vineria-Andrea
+cd C:\Proyectos\Vineria-Gonzalito
 pnpm install --frozen-lockfile
 pnpm --dir Frontend install --frozen-lockfile
 py -3 -m venv backend\.venv
@@ -80,6 +80,26 @@ Verificación:
 ```powershell
 curl.exe http://127.0.0.1:8000/health
 curl.exe http://127.0.0.1:5173/api/productos
+```
+
+## Autenticación
+
+El token de sesión viaja en una cookie `HttpOnly`, `SameSite=Strict` (y `Secure`
+cuando `APP_ENV=production`), no en `localStorage`. El frontend consulta
+`GET /api/sesion/actual` al cargar para hidratar la sesión.
+
+CORS acepta solo los orígenes de `ALLOWED_ORIGINS` y las mutaciones (`POST`,
+`DELETE`) verifican además el `Origin`. En producción configurar:
+
+```env
+APP_ENV=production
+ALLOWED_ORIGINS=https://TU_DOMINIO
+```
+
+Al desplegar esta versión, invalidar los tokens emitidos antes del cambio:
+
+```sql
+DELETE FROM sesiones;
 ```
 
 ## Build de producción
@@ -155,7 +175,10 @@ sudo certbot renew --dry-run
 ### Concurrencia y endurecimiento
 
 - **Pool DB**: `DB_POOL_SIZE` y `DB_MAX_OVERFLOW` por proceso. Dimensionar para que `workers * (DB_POOL_SIZE + DB_MAX_OVERFLOW) < max_connections` de PostgreSQL.
-- **Rate limit**: `RATE_LIMIT_INGRESO` y `RATE_LIMIT_REGISTRO` (slowapi). Detrás de nginx, uvicorn debe ejecutarse con `--proxy-headers --forwarded-allow-ips 127.0.0.1`.
+- **Rate limit**: `RATE_LIMIT_INGRESO`, `RATE_LIMIT_REGISTRO` y `RATE_LIMIT_ADMIN` (slowapi). Detrás de nginx, uvicorn debe ejecutarse con `--proxy-headers --forwarded-allow-ips 127.0.0.1` y nginx debe sobrescribir `X-Forwarded-For` con `$remote_addr` (configurado en `deploy/nginx/vineria.conf`).
+- **Fail-fast**: con `APP_ENV=production` el backend exige `DATABASE_URL` y `ALLOWED_ORIGINS`, y rechaza orígenes de desarrollo.
+- **Auditoría**: altas y bajas de productos se registran en `auditoria_admin`. `POST /api/salir/todas` cierra todas las sesiones del usuario.
+- **Permisos**: `chmod 600 backend/.env` en el servidor. Auditar dependencias con `pnpm audit` y `pip-audit`.
 - **Registro**: maneja `IntegrityError` para devolver 409 ante carreras por email duplicado.
 - **Productos**: respuesta con `Cache-Control: public, max-age=60`.
 - **CORS**: configurar `ALLOWED_ORIGINS` con el dominio HTTPS de producción.
