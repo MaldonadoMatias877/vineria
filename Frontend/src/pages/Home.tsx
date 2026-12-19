@@ -50,7 +50,7 @@ function Home({ usuario, onSalir }: HomeProps) {
   return (
     <main className="inicio">
       <div className="inicio__barra">
-        <h1 className="inicio__kicker">Vinería Gonzalito</h1>
+        <h1 className="inicio__kicker">Vinería</h1>
 
         {usuario ? (
           <div className="inicio__acciones">

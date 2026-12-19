@@ -21,3 +21,7 @@ export interface DatosIngreso {
   email: string;
   password: string;
 }
+
+export interface EstadoRegistro {
+  primer_usuario: boolean;
+}

@@ -1,4 +1,4 @@
-# Vinería Gonzalito
+# Vinería
 
 Aplicación de vinilería: frontend React + Vite y backend FastAPI con PostgreSQL.
 
@@ -30,7 +30,7 @@ Si el número de WhatsApp sigue siendo el placeholder, los botones permanecen oc
 ### Windows (PowerShell)
 
 ```powershell
-cd C:\Proyectos\Vineria-Gonzalito
+cd C:\Proyectos\Vineria
 pnpm install --frozen-lockfile
 pnpm --dir Frontend install --frozen-lockfile
 py -3 -m venv backend\.venv
@@ -179,6 +179,7 @@ sudo certbot renew --dry-run
 - **Fail-fast**: con `APP_ENV=production` el backend exige `DATABASE_URL` y `ALLOWED_ORIGINS`, y rechaza orígenes de desarrollo.
 - **Auditoría**: altas y bajas de productos se registran en `auditoria_admin`. `POST /api/salir/todas` cierra todas las sesiones del usuario.
 - **Permisos**: `chmod 600 backend/.env` en el servidor. Auditar dependencias con `pnpm audit` y `pip-audit`.
-- **Registro**: maneja `IntegrityError` para devolver 409 ante carreras por email duplicado.
+- **Registro**: maneja `IntegrityError` para devolver 409 ante carreras por email duplicado. Si `AUTO_ADMIN_PRIMER_USUARIO=true` (por defecto), el primer usuario registrado en una base vacía se crea como administrador y se inicia su sesión; los siguientes se crean como usuarios normales. Desactivar con `AUTO_ADMIN_PRIMER_USUARIO=false` en producción cuando ya exista un admin (la promoción manual sigue siendo posible por SQL).
+- **Email de bienvenida** (opcional): al registrar un usuario se puede enviar una notificación por SMTP (Gmail). Configurar `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_USE_TLS` y `EMAIL_NOTIFICACIONES=true` en `backend/.env`. Para Gmail usar una **contraseña de aplicación** (requiere 2FA), no la contraseña normal. Si la configuración falta o el envío falla, el registro se completa igual.
 - **Productos**: respuesta con `Cache-Control: public, max-age=60`.
 - **CORS**: configurar `ALLOWED_ORIGINS` con el dominio HTTPS de producción.

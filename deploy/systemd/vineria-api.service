@@ -1,5 +1,5 @@
 [Unit]
-Description=Vineria Gonzalito API
+Description=Vinería API
 After=network.target postgresql.service
 
 [Service]

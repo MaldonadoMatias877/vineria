@@ -57,6 +57,34 @@ class UsuarioCrear(BaseModel):
     telefono: str = Field(min_length=6, max_length=30)
     password: str = Field(min_length=8, max_length=128)
 
+    @field_validator("telefono")
+    @classmethod
+    def validar_telefono(cls, valor: str) -> str:
+        telefono = valor.strip()
+        if telefono.startswith("+549"):
+            digitos = telefono[4:]
+        elif telefono.startswith("549"):
+            digitos = telefono[3:]
+        else:
+            raise ValueError("El teléfono debe comenzar con +549")
+
+        if not digitos.isdigit() or not (10 <= len(digitos) <= 12):
+            raise ValueError(
+                "El teléfono debe tener prefijo +549 y entre 10 y 12 dígitos"
+            )
+        return f"+549{digitos}"
+
+    @field_validator("password")
+    @classmethod
+    def validar_password(cls, valor: str) -> str:
+        if not any(caracter.islower() for caracter in valor):
+            raise ValueError("La contraseña debe incluir al menos una minúscula")
+        if not any(caracter.isupper() for caracter in valor):
+            raise ValueError("La contraseña debe incluir al menos una mayúscula")
+        if not any(caracter.isdigit() for caracter in valor):
+            raise ValueError("La contraseña debe incluir al menos un número")
+        return valor
+
 
 class UsuarioIngreso(BaseModel):
     email: EmailStr

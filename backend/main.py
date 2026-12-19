@@ -1,19 +1,20 @@
-import hashlib
+﻿import hashlib
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from database import get_db
 from db_models import AuditoriaAdminDB, ProductoDB, SesionDB, UsuarioDB
+from mailer import enviar_email_bienvenida
 from models import (
     Producto,
     ProductoCrear,
@@ -43,12 +44,19 @@ if ES_PRODUCCION and any(
     "localhost" in origen or "127.0.0.1" in origen
     for origen in ORIGENES_PERMITIDOS
 ):
-    raise RuntimeError("ALLOWED_ORIGINS no puede incluir orígenes de desarrollo en producción")
+    raise RuntimeError("ALLOWED_ORIGINS no puede incluir orÃ­genes de desarrollo en producciÃ³n")
 
 LIMITE_INGRESO = os.getenv("RATE_LIMIT_INGRESO", "10/minute")
 LIMITE_REGISTRO = os.getenv("RATE_LIMIT_REGISTRO", "5/minute")
 LIMITE_ADMIN = os.getenv("RATE_LIMIT_ADMIN", "30/minute")
 DURACION_SESION_HORAS = int(os.getenv("SESSION_HOURS", "72"))
+AUTO_ADMIN_PRIMER_USUARIO = os.getenv("AUTO_ADMIN_PRIMER_USUARIO", "true").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+BLOQUEO_PRIMER_USUARIO = 861001
 
 COOKIE_SESION = "vineria_sesion"
 RUTA_COOKIE = "/api"
@@ -56,9 +64,9 @@ ORIGENES_NORMALIZADOS = [origen.rstrip("/") for origen in ORIGENES_PERMITIDOS]
 
 
 def _clave_rate_limit(request: Request) -> str:
-    # Uvicorn reescribe client.host desde X-Forwarded-For sólo si el proxy es de confianza
+    # Uvicorn reescribe client.host desde X-Forwarded-For sÃ³lo si el proxy es de confianza
     # (--proxy-headers --forwarded-allow-ips 127.0.0.1). No leer el header directamente:
-    # un cliente que llegue al puerto 8000 podría falsificarlo para evadir el límite.
+    # un cliente que llegue al puerto 8000 podrÃ­a falsificarlo para evadir el lÃ­mite.
     if request.client and request.client.host:
         return request.client.host
     return "desconocido"
@@ -154,10 +162,10 @@ def _crear_sesion(db: Session, usuario_id: int) -> str:
 
 def _extraer_bearer(authorization: str | None) -> str:
     if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Sesión no válida")
+        raise HTTPException(status_code=401, detail="SesiÃ³n no vÃ¡lida")
     token = authorization.removeprefix("Bearer ").strip()
     if not token:
-        raise HTTPException(status_code=401, detail="Sesión no válida")
+        raise HTTPException(status_code=401, detail="SesiÃ³n no vÃ¡lida")
     return token
 
 
@@ -168,7 +176,7 @@ def obtener_usuario_actual(
 ) -> UsuarioDB:
     token = request.cookies.get(COOKIE_SESION)
     if not token:
-        # Compatibilidad temporal con clientes que aún envían Bearer.
+        # Compatibilidad temporal con clientes que aÃºn envÃ­an Bearer.
         token = _extraer_bearer(authorization)
     token_hash = _hash_token(token)
     sesion = db.scalar(
@@ -178,17 +186,17 @@ def obtener_usuario_actual(
         )
     )
     if sesion is None:
-        raise HTTPException(status_code=401, detail="Sesión no válida")
+        raise HTTPException(status_code=401, detail="SesiÃ³n no vÃ¡lida")
 
     usuario = db.get(UsuarioDB, sesion.usuario_id)
     if usuario is None:
-        raise HTTPException(status_code=401, detail="Sesión no válida")
+        raise HTTPException(status_code=401, detail="SesiÃ³n no vÃ¡lida")
     return usuario
 
 
 def requerir_admin(usuario: UsuarioDB = Depends(obtener_usuario_actual)) -> UsuarioDB:
     if not usuario.es_admin:
-        raise HTTPException(status_code=403, detail="No tenés permisos de administrador")
+        raise HTTPException(status_code=403, detail="No tenÃ©s permisos de administrador")
     return usuario
 
 
@@ -250,7 +258,7 @@ def crear_producto(
     db: Session = Depends(get_db),
     admin: UsuarioDB = Depends(requerir_admin),
 ) -> Producto:
-    # El id lo asigna la secuencia de PostgreSQL: evita colisiones entre altas simultáneas.
+    # El id lo asigna la secuencia de PostgreSQL: evita colisiones entre altas simultÃ¡neas.
     producto = ProductoDB(
         title=datos.title.strip(),
         price=datos.price,
@@ -297,32 +305,62 @@ def eliminar_producto(
     return Response(status_code=204)
 
 
-@app.post("/api/usuarios", response_model=Usuario, status_code=201)
+@app.get("/api/registro/estado")
+@limiter.limit(LIMITE_REGISTRO)
+def estado_registro(request: Request, db: Session = Depends(get_db)) -> Response:
+    primer_usuario = AUTO_ADMIN_PRIMER_USUARIO and (
+        db.scalar(select(func.count()).select_from(UsuarioDB)) == 0
+    )
+    return Response(
+        content='{"primer_usuario": %s}' % ("true" if primer_usuario else "false"),
+        media_type="application/json",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.post("/api/usuarios", response_model=SesionIniciada, status_code=201)
 @limiter.limit(LIMITE_REGISTRO)
 def registrar_usuario(
-    request: Request, datos: UsuarioCrear, db: Session = Depends(get_db)
-) -> Usuario:
+    request: Request,
+    response: Response,
+    datos: UsuarioCrear,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+) -> SesionIniciada:
     email = datos.email.lower().strip()
 
     if db.scalar(select(UsuarioDB).where(UsuarioDB.email == email)) is not None:
-        raise HTTPException(status_code=409, detail="Ese email ya está registrado")
+        raise HTTPException(status_code=409, detail="Ese email ya est? registrado")
+
+    if AUTO_ADMIN_PRIMER_USUARIO:
+        # Serializa la decisi??n de "primer usuario" para evitar dos admins en registros simult?neos.
+        db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": BLOQUEO_PRIMER_USUARIO})
+        es_admin = db.scalar(select(func.count()).select_from(UsuarioDB)) == 0
+    else:
+        es_admin = False
 
     usuario = UsuarioDB(
         nombre=datos.nombre.strip(),
         email=email,
         telefono=datos.telefono.strip(),
         password_hash=_crear_hash(datos.password),
+        es_admin=es_admin,
     )
     db.add(usuario)
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
-        # Protección ante carrera: dos registros simultáneos con el mismo email.
-        raise HTTPException(status_code=409, detail="Ese email ya está registrado")
+        # Protecci??n ante carrera: dos registros simult?neos con el mismo email.
+        raise HTTPException(status_code=409, detail="Ese email ya est? registrado")
     db.refresh(usuario)
 
-    return _a_publico(usuario)
+    token = _crear_sesion(db, usuario.id)
+    _establecer_cookie_sesion(response, token)
+    background_tasks.add_task(
+        enviar_email_bienvenida, usuario.email, usuario.nombre, usuario.es_admin
+    )
+    return SesionIniciada(usuario=_a_publico(usuario))
 
 
 @app.post("/api/ingresar", response_model=SesionIniciada)
@@ -339,7 +377,7 @@ def ingresar(
     if usuario is None or not _verificar_hash(
         datos.password, usuario.password_hash
     ):
-        raise HTTPException(status_code=401, detail="Credenciales inválidas")
+        raise HTTPException(status_code=401, detail="Credenciales invÃ¡lidas")
 
     token = _crear_sesion(db, usuario.id)
     _establecer_cookie_sesion(response, token)
@@ -390,3 +428,4 @@ def salir_todas(
         samesite="strict",
     )
     return respuesta
+

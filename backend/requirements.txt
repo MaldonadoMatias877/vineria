@@ -1,4 +1,4 @@
-# Dependencias del backend - Viñería Gonzalito
+# Dependencias del backend - Vinería
 #
 # Crear el entorno virtual e instalar:
 #   python -m venv backend\.venv

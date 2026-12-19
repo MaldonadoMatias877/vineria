@@ -13,7 +13,7 @@ function Footer() {
     <footer className="footer">
       <div className="footer__contenido">
         <div className="footer__marca">
-          <p className="footer__nombre">Vinería Gonzalito</p>
+          <p className="footer__nombre">Vinería</p>
           <p className="footer__texto">Vinos, cervezas y bebidas para cada ocasión.</p>
         </div>
 
@@ -41,7 +41,7 @@ function Footer() {
         </div>
       </div>
 
-      <p className="footer__copia">© {anio} Vinería Gonzalito</p>
+      <p className="footer__copia">© {anio} Vinería</p>
     </footer>
   );
 }

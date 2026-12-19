@@ -57,7 +57,7 @@ function App() {
         />
         <Route
           path="/registro"
-          element={usuario ? <Navigate to="/" replace /> : <Registro />}
+          element={usuario ? <Navigate to="/" replace /> : <Registro onRegistrar={iniciarSesion} />}
         />
         <Route
           path="/ingresar"

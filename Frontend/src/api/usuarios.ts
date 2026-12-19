@@ -1,4 +1,10 @@
-import type { DatosIngreso, NuevoUsuario, SesionIniciada, Usuario } from '../types/usuario';
+import type {
+  DatosIngreso,
+  EstadoRegistro,
+  NuevoUsuario,
+  SesionIniciada,
+  Usuario,
+} from '../types/usuario';
 
 const API_BASE = '/api';
 
@@ -31,7 +37,7 @@ async function leerError(respuesta: Response): Promise<string> {
   return 'Ocurrió un error inesperado';
 }
 
-export async function registrarUsuario(datos: NuevoUsuario): Promise<Usuario> {
+export async function registrarUsuario(datos: NuevoUsuario): Promise<SesionIniciada> {
   const respuesta = await fetch(`${API_BASE}/usuarios`, {
     method: 'POST',
     credentials: 'include',
@@ -43,7 +49,7 @@ export async function registrarUsuario(datos: NuevoUsuario): Promise<Usuario> {
     throw new Error(await leerError(respuesta));
   }
 
-  return (await respuesta.json()) as Usuario;
+  return (await respuesta.json()) as SesionIniciada;
 }
 
 export async function ingresarUsuario(datos: DatosIngreso): Promise<SesionIniciada> {
@@ -85,4 +91,16 @@ export async function obtenerSesionActual(): Promise<Usuario | null> {
   }
 
   return (await respuesta.json()) as Usuario;
+}
+
+export async function obtenerEstadoRegistro(): Promise<EstadoRegistro> {
+  const respuesta = await fetch(`${API_BASE}/registro/estado`, {
+    credentials: 'include',
+  });
+
+  if (!respuesta.ok) {
+    throw new Error(await leerError(respuesta));
+  }
+
+  return (await respuesta.json()) as EstadoRegistro;
 }

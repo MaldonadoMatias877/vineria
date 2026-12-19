@@ -68,6 +68,37 @@
   box-shadow: 0 0 0 3px var(--vino-suave);
 }
 
+.campo__telefono {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.campo__prefijo {
+  display: inline-flex;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  background: #efe7e1;
+  color: var(--texto-suave);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.campo__telefono input {
+  width: 100%;
+  min-width: 0;
+}
+
+.campo__ayuda {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--texto-suave);
+}
+
 .auth__error,
 .auth__exito {
   margin: 0;
