@@ -1,0 +1,86 @@
+.footer {
+  margin-top: 24px;
+  padding: 32px 24px 24px;
+  border-top: 1px solid var(--borde);
+  background: #f3ece6;
+  color: var(--texto);
+}
+
+.footer__contenido {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  align-items: start;
+}
+
+.footer__marca {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.footer__nombre {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--vino);
+}
+
+.footer__bloque {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.footer__titulo {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--vino);
+}
+
+.footer__texto {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--texto-suave);
+}
+
+.footer__link {
+  color: var(--vino);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.footer__link:hover {
+  color: var(--vino-oscuro);
+}
+
+.footer__link:focus-visible {
+  outline: 2px solid var(--vino);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.footer__copia {
+  margin: 24px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--borde);
+  font-size: 13px;
+  color: var(--texto-suave);
+}
+
+@media (max-width: 700px) {
+  .footer {
+    padding: 24px 16px 20px;
+  }
+
+  .footer__contenido {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+}

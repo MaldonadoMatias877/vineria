@@ -16,7 +16,7 @@ if not DATABASE_URL:
     if ES_PRODUCCION:
         raise RuntimeError("DATABASE_URL es obligatoria cuando APP_ENV=production")
     DATABASE_URL = (
-        "postgresql+psycopg://postgres:postgres@127.0.0.1:5432/inventarioAndrea"
+        "postgresql+psycopg://postgres:postgres@127.0.0.1:5432/inventario_vineria"
     )
 
 

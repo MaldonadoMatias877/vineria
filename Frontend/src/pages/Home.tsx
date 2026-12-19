@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import CarritoResumen from '../components/CarritoResumen';
 import CarruselOfertas from '../components/CarruselOfertas';
@@ -113,11 +114,12 @@ function Home({ usuario, onSalir }: HomeProps) {
 
           <ul
             id="menu-categorias"
-            className="categorias__lista"
-            hidden={!menuAbierto}
+            className={`categorias__lista${menuAbierto ? ' categorias__lista--abierta' : ''}`}
+            aria-hidden={!menuAbierto}
+            inert={!menuAbierto}
           >
-            {CATEGORIAS.map((categoria) => (
-              <li key={categoria}>
+            {CATEGORIAS.map((categoria, index) => (
+              <li key={categoria} style={{ '--i': index } as CSSProperties}>
                 <button
                   type="button"
                   className={claseBoton(categoria)}

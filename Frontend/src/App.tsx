@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import BotonVolverArriba from './components/BotonVolverArriba';
 import BotonWhatsapp from './components/BotonWhatsapp';
+import Footer from './components/Footer';
 import Admin from './pages/Admin';
 import Home from './pages/Home';
 import Ingresar from './pages/Ingresar';
@@ -80,6 +81,7 @@ function App() {
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <Footer />
       <BotonVolverArriba />
       <BotonWhatsapp />
     </>
