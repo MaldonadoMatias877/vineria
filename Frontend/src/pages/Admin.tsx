@@ -14,7 +14,11 @@ import './Admin.css';
 
 const CATEGORIAS = ['Vinos', 'Cervezas', 'Gaseosas', 'Jugos', 'Energizantes'] as const;
 
-const FORM_INICIAL: ProductoNuevo = {
+type StockValor = number | '';
+type ProductoNuevoUI = Omit<ProductoNuevo, 'stock'> & { stock: StockValor };
+type ProductoActualizarUI = Omit<ProductoActualizar, 'stock'> & { stock: StockValor };
+
+const FORM_INICIAL: ProductoNuevoUI = {
   title: '',
   price: 0,
   description: '',
@@ -31,10 +35,10 @@ function Admin() {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
-  const [form, setForm] = useState<ProductoNuevo>(FORM_INICIAL);
+  const [form, setForm] = useState<ProductoNuevoUI>(FORM_INICIAL);
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [editandoId, setEditandoId] = useState<number | null>(null);
-  const [edicion, setEdicion] = useState<ProductoActualizar>({
+  const [edicion, setEdicion] = useState<ProductoActualizarUI>({
     price: 0,
     stock: 0,
     precio_oferta: null,
@@ -57,7 +61,10 @@ function Admin() {
     void cargarProductos();
   }, []);
 
-  function actualizarCampo<K extends keyof ProductoNuevo>(campo: K, valor: ProductoNuevo[K]) {
+  function actualizarCampo<K extends keyof ProductoNuevoUI>(
+    campo: K,
+    valor: ProductoNuevoUI[K],
+  ) {
     setForm((actual) => ({ ...actual, [campo]: valor }));
   }
 
@@ -65,12 +72,20 @@ function Admin() {
     evento.preventDefault();
     setError(null);
     setMensaje(null);
+
+    const stock = form.stock;
+    if (typeof stock !== 'number' || !Number.isInteger(stock) || stock <= 0) {
+      setError('Ingresá un stock mayor que 0 para crear el producto.');
+      return;
+    }
+
     setGuardando(true);
 
     try {
       const creado = await crearProducto(
         {
           ...form,
+          stock,
           title: form.title.trim(),
           description: form.description.trim(),
           category: form.category.trim(),
@@ -113,7 +128,8 @@ function Admin() {
       setError('Ingresá un precio válido (mayor que 0).');
       return;
     }
-    if (!Number.isInteger(edicion.stock) || edicion.stock < 0) {
+    const stock = edicion.stock === '' ? 0 : edicion.stock;
+    if (!Number.isInteger(stock) || stock < 0) {
       setError('Ingresá un stock válido (entero mayor o igual a 0).');
       return;
     }
@@ -140,7 +156,7 @@ function Admin() {
     try {
       const actualizado = await actualizarProducto(producto.id, {
         price: edicion.price,
-        stock: edicion.stock,
+        stock,
         precio_oferta: producto.en_oferta ? edicion.precio_oferta : null,
       });
       setProductos((actual) =>
@@ -250,8 +266,16 @@ function Admin() {
               min={0}
               step="1"
               value={form.stock}
-              onChange={(e) => actualizarCampo('stock', Number(e.target.value))}
-              required
+              placeholder="Ej: 10"
+              onFocus={() => {
+                if (form.stock === 0) actualizarCampo('stock', '');
+              }}
+              onChange={(e) =>
+                actualizarCampo(
+                  'stock',
+                  e.target.value === '' ? '' : Number(e.target.value),
+                )
+              }
             />
           </label>
 
@@ -398,10 +422,16 @@ function Admin() {
                           min={0}
                           step="1"
                           value={edicion.stock}
+                          onFocus={() => {
+                            if (edicion.stock === 0) {
+                              setEdicion((actual) => ({ ...actual, stock: '' }));
+                            }
+                          }}
                           onChange={(e) =>
                             setEdicion((actual) => ({
                               ...actual,
-                              stock: Number(e.target.value),
+                              stock:
+                                e.target.value === '' ? '' : Number(e.target.value),
                             }))
                           }
                           aria-label={`Stock de ${producto.title}`}

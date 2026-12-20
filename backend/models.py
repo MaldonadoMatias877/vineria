@@ -28,7 +28,7 @@ class ProductoCrear(BaseModel):
     rating: Valoracion = Field(default_factory=Valoracion)
     en_oferta: bool = False
     precio_oferta: float | None = Field(default=None, gt=0, le=1_000_000)
-    stock: int = Field(default=0, ge=0)
+    stock: int = Field(gt=0)
 
     @field_validator("image")
     @classmethod
