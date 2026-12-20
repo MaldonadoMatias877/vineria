@@ -21,6 +21,7 @@ class ProductoDB(Base):
     rating_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     en_oferta: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     precio_oferta: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    stock: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     activo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
 
@@ -52,6 +53,32 @@ class AuditoriaAdminDB(Base):
     creado_en: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class PedidoDB(Base):
+    __tablename__ = "pedidos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    codigo: Mapped[str] = mapped_column(String(20), nullable=False, unique=True, index=True)
+    creado_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    total: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
+    estado: Mapped[str] = mapped_column(String(20), nullable=False, default="pendiente")
+    whatsapp_texto: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class PedidoDetalleDB(Base):
+    __tablename__ = "pedido_detalles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    pedido_id: Mapped[int] = mapped_column(
+        ForeignKey("pedidos.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    producto_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    cantidad: Mapped[int] = mapped_column(Integer, nullable=False)
+    precio_unitario: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
+    subtotal: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
 
 
 class SesionDB(Base):

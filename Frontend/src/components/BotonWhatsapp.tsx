@@ -1,8 +1,9 @@
-import { crearLinkWhatsapp } from '../whatsapp';
+import { crearLinkWhatsapp, useNumeroWhatsapp } from '../whatsapp';
 import './BotonWhatsapp.css';
 
 function BotonWhatsapp() {
-  const link = crearLinkWhatsapp('Hola, quisiera hacer una consulta.');
+  const numero = useNumeroWhatsapp();
+  const link = crearLinkWhatsapp('Hola, quisiera hacer una consulta.', numero);
 
   if (!link) {
     return null;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useCarrito } from '../carrito/useCarrito';
 import { formatearPrecio, precioEfectivo } from '../formato';
 import type { Producto } from '../types/producto';
-import { crearLinkWhatsapp } from '../whatsapp';
+import { crearLinkWhatsapp, useNumeroWhatsapp } from '../whatsapp';
 import './ProductCard.css';
 
 interface ProductCardProps {
@@ -11,6 +11,7 @@ interface ProductCardProps {
 
 function ProductCard({ producto }: ProductCardProps) {
   const { agregar } = useCarrito();
+  const numeroWhatsapp = useNumeroWhatsapp();
   const [agregado, setAgregado] = useState(false);
   const temporizador = useRef<number | null>(null);
 
@@ -37,6 +38,7 @@ function ProductCard({ producto }: ProductCardProps) {
     `Hola, quisiera consultar por: ${producto.title} (${formatearPrecio.format(
       precioEfectivo(producto),
     )}).`,
+    numeroWhatsapp,
   );
 
   return (
@@ -85,9 +87,10 @@ function ProductCard({ producto }: ProductCardProps) {
             type="button"
             className="boton boton--primario producto__agregar"
             onClick={alAgregar}
+            disabled={producto.stock <= 0}
             aria-label={`Agregar ${producto.title} al carrito`}
           >
-            {agregado ? 'Agregado ✓' : 'Agregar'}
+            {producto.stock <= 0 ? 'Sin stock' : agregado ? 'Agregado ✓' : 'Agregar'}
           </button>
           {linkConsulta && (
             <a

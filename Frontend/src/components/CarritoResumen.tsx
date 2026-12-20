@@ -1,40 +1,44 @@
-import type { ItemCarrito } from '../carrito/contexto';
+import { useState } from 'react';
 import { useCarrito } from '../carrito/useCarrito';
+import { crearPedido } from '../api/pedidos';
 import { formatearPrecio, precioEfectivo } from '../formato';
 import type { Usuario } from '../types/usuario';
-import { crearLinkWhatsapp } from '../whatsapp';
+import { crearLinkWhatsapp, useNumeroWhatsapp } from '../whatsapp';
 import './CarritoResumen.css';
 
 interface CarritoResumenProps {
   usuario: Usuario | null;
 }
 
-function armarMensajePedido(
-  items: ItemCarrito[],
-  total: number,
-  nombre?: string,
-): string {
-  const lineas = [
-    'Hola, quisiera hacer este pedido:',
-    ...items.map(
-      ({ producto, cantidad }) =>
-        `• ${cantidad} x ${producto.title} — ${formatearPrecio.format(
-          precioEfectivo(producto) * cantidad,
-        )}`,
-    ),
-    `Total: ${formatearPrecio.format(total)}`,
-  ];
-
-  if (nombre) {
-    lineas.push(`Nombre: ${nombre}`);
-  }
-
-  return lineas.join('\n');
-}
-
 function CarritoResumen({ usuario }: CarritoResumenProps) {
   const { items, cantidadTotal, total, cambiarCantidad, quitar, vaciar } =
     useCarrito();
+  const numeroWhatsapp = useNumeroWhatsapp();
+  const [finalizando, setFinalizando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function finalizarPedido() {
+    setError(null);
+    setFinalizando(true);
+    try {
+      const pedido = await crearPedido(
+        items.map(({ producto, cantidad }) => ({
+          producto_id: producto.id,
+          cantidad,
+        })),
+        usuario?.nombre,
+      );
+      const link = crearLinkWhatsapp(pedido.whatsapp_texto, numeroWhatsapp);
+      if (!link) {
+        throw new Error('No se pudo armar el enlace de WhatsApp');
+      }
+      window.open(link, '_blank', 'noopener,noreferrer');
+    } catch (fallo) {
+      setError(fallo instanceof Error ? fallo.message : 'No se pudo crear el pedido');
+    } finally {
+      setFinalizando(false);
+    }
+  }
 
   if (items.length === 0) {
     return (
@@ -47,8 +51,9 @@ function CarritoResumen({ usuario }: CarritoResumenProps) {
     );
   }
 
-  const linkWhatsapp = crearLinkWhatsapp(
-    armarMensajePedido(items, total, usuario?.nombre),
+  const linkConsulta = crearLinkWhatsapp(
+    'Hola, quisiera hacer una consulta.',
+    numeroWhatsapp,
   );
 
   return (
@@ -87,6 +92,7 @@ function CarritoResumen({ usuario }: CarritoResumenProps) {
                 type="button"
                 className="carrito__cantidad"
                 onClick={() => cambiarCantidad(producto.id, cantidad + 1)}
+                disabled={cantidad >= producto.stock}
                 aria-label={`Agregar una unidad de ${producto.title}`}
               >
                 +
@@ -109,15 +115,21 @@ function CarritoResumen({ usuario }: CarritoResumenProps) {
         <strong>{formatearPrecio.format(total)}</strong>
       </div>
 
-      {linkWhatsapp ? (
-        <a
+      {error && (
+        <p className="carrito__error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {linkConsulta ? (
+        <button
+          type="button"
           className="boton boton--primario carrito__finalizar"
-          href={linkWhatsapp}
-          target="_blank"
-          rel="noopener noreferrer"
+          onClick={() => void finalizarPedido()}
+          disabled={finalizando}
         >
-          Finalizar pedido por WhatsApp
-        </a>
+          {finalizando ? 'Creando pedido…' : 'Finalizar pedido por WhatsApp'}
+        </button>
       ) : (
         <p className="carrito__aviso">
           La compra por WhatsApp estará disponible cuando se configure el

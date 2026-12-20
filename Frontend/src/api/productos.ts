@@ -11,6 +11,7 @@ export interface ProductoNuevo {
   rating: { rate: number; count: number };
   en_oferta: boolean;
   precio_oferta: number | null;
+  stock: number;
 }
 
 async function leerError(respuesta: Response): Promise<string> {
@@ -42,6 +43,45 @@ export async function crearProducto(datos: ProductoNuevo): Promise<Producto> {
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(datos),
+  });
+
+  if (!respuesta.ok) {
+    throw new Error(await leerError(respuesta));
+  }
+
+  return (await respuesta.json()) as Producto;
+}
+
+export interface ProductoActualizar {
+  price: number;
+  stock: number;
+  precio_oferta: number | null;
+}
+
+export async function actualizarProducto(
+  id: number,
+  datos: ProductoActualizar,
+): Promise<Producto> {
+  const respuesta = await fetch(`${API_BASE}/productos/${id}`, {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(datos),
+  });
+
+  if (!respuesta.ok) {
+    throw new Error(await leerError(respuesta));
+  }
+
+  return (await respuesta.json()) as Producto;
+}
+
+export async function actualizarStock(id: number, stock: number): Promise<Producto> {
+  const respuesta = await fetch(`${API_BASE}/productos/${id}/stock`, {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ stock }),
   });
 
   if (!respuesta.ok) {

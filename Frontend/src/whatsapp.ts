@@ -1,18 +1,52 @@
-// El número se lee de VITE_WHATSAPP_NUMERO. Mientras no esté configurado,
-// crearLinkWhatsapp devuelve null y los componentes ocultan sus botones.
-const numeroConfigurado = (import.meta.env.VITE_WHATSAPP_NUMERO ?? '').replace(
-  /[^\d]/g,
-  '',
-);
+import { useEffect, useState } from 'react';
 
+const API_BASE = '/api';
 const LIMITE_MENSAJE = 1000;
 
-export function crearLinkWhatsapp(mensaje: string): string | null {
-  // E.164: entre 8 y 15 dígitos, sin el signo "+".
-  if (numeroConfigurado.length < 8 || numeroConfigurado.length > 15) {
+export interface ConfigWhatsapp {
+  numero: string | null;
+}
+
+let configuracionPromise: Promise<ConfigWhatsapp> | null = null;
+
+export function obtenerConfiguracionWhatsapp(): Promise<ConfigWhatsapp> {
+  if (!configuracionPromise) {
+    configuracionPromise = fetch(`${API_BASE}/config/whatsapp`, {
+      credentials: 'include',
+    })
+      .then((respuesta) => {
+        if (!respuesta.ok) throw new Error(`Error ${respuesta.status}`);
+        return respuesta.json() as Promise<ConfigWhatsapp>;
+      })
+      .catch(() => ({ numero: null }));
+  }
+  return configuracionPromise;
+}
+
+export function crearLinkWhatsapp(
+  mensaje: string,
+  numero: string | null | undefined,
+): string | null {
+  const digits = (numero ?? '').replace(/\D/g, '');
+  if (digits.length < 8 || digits.length > 15) {
     return null;
   }
-
   const texto = mensaje.slice(0, LIMITE_MENSAJE);
-  return `https://wa.me/${numeroConfigurado}?text=${encodeURIComponent(texto)}`;
+  return `https://wa.me/${digits}?text=${encodeURIComponent(texto)}`;
+}
+
+export function useNumeroWhatsapp(): string | null {
+  const [numero, setNumero] = useState<string | null>(null);
+
+  useEffect(() => {
+    let vigente = true;
+    obtenerConfiguracionWhatsapp().then((config) => {
+      if (vigente) setNumero(config.numero);
+    });
+    return () => {
+      vigente = false;
+    };
+  }, []);
+
+  return numero;
 }

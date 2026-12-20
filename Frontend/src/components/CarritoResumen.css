@@ -166,6 +166,16 @@
   margin-top: 16px;
 }
 
+.carrito__error {
+  margin: 16px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fdecec;
+  color: #8a1c1c;
+  font-size: 14px;
+  text-align: center;
+}
+
 .carrito__aviso {
   margin: 16px 0 0;
   padding: 10px 12px;

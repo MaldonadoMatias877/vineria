@@ -3,22 +3,33 @@ import os
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi import Body, BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from database import get_db
-from db_models import AuditoriaAdminDB, ProductoDB, SesionDB, UsuarioDB
+from db_models import (
+    AuditoriaAdminDB,
+    PedidoDB,
+    PedidoDetalleDB,
+    ProductoDB,
+    SesionDB,
+    UsuarioDB,
+)
 from mailer import enviar_email_bienvenida
 from models import (
+    PedidoCreado,
+    PedidoCrear,
     Producto,
+    ProductoActualizar,
     ProductoCrear,
     SesionIniciada,
+    StockActualizar,
     Usuario,
     UsuarioCrear,
     UsuarioIngreso,
@@ -49,6 +60,7 @@ if ES_PRODUCCION and any(
 LIMITE_INGRESO = os.getenv("RATE_LIMIT_INGRESO", "10/minute")
 LIMITE_REGISTRO = os.getenv("RATE_LIMIT_REGISTRO", "5/minute")
 LIMITE_ADMIN = os.getenv("RATE_LIMIT_ADMIN", "30/minute")
+LIMITE_PEDIDO = os.getenv("RATE_LIMIT_PEDIDO", "20/minute")
 DURACION_SESION_HORAS = int(os.getenv("SESSION_HOURS", "72"))
 AUTO_ADMIN_PRIMER_USUARIO = os.getenv("AUTO_ADMIN_PRIMER_USUARIO", "true").strip().lower() in {
     "1",
@@ -60,6 +72,7 @@ BLOQUEO_PRIMER_USUARIO = 861001
 
 COOKIE_SESION = "vineria_sesion"
 RUTA_COOKIE = "/api"
+WHATSAPP_NUMERO = "".join(c for c in os.getenv("WHATSAPP_NUMERO", "") if c.isdigit())
 ORIGENES_NORMALIZADOS = [origen.rstrip("/") for origen in ORIGENES_PERMITIDOS]
 
 
@@ -81,7 +94,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=ORIGENES_PERMITIDOS,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "DELETE"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["Content-Type", "Authorization", "X-CSRF-Token"],
 )
 
@@ -221,6 +234,7 @@ def _a_producto(producto: ProductoDB) -> Producto:
         rating={"rate": producto.rating_rate, "count": producto.rating_count},
         en_oferta=producto.en_oferta,
         precio_oferta=float(producto.precio_oferta) if producto.precio_oferta is not None else None,
+        stock=producto.stock,
     )
 
 
@@ -269,6 +283,7 @@ def crear_producto(
         rating_count=datos.rating.count,
         en_oferta=datos.en_oferta,
         precio_oferta=datos.precio_oferta,
+        stock=datos.stock,
         activo=True,
     )
     db.add(producto)
@@ -281,6 +296,191 @@ def crear_producto(
     db.commit()
     db.refresh(producto)
     return _a_producto(producto)
+
+
+@app.patch("/api/productos/{producto_id}", response_model=Producto)
+@limiter.limit(LIMITE_ADMIN)
+def editar_producto(
+    producto_id: int,
+    request: Request,
+    datos: ProductoActualizar,
+    db: Session = Depends(get_db),
+    admin: UsuarioDB = Depends(requerir_admin),
+) -> Producto:
+    producto = db.get(ProductoDB, producto_id)
+    if producto is None or not producto.activo:
+        raise HTTPException(status_code=404, detail="Producto no encontrado")
+
+    if producto.en_oferta and datos.precio_oferta is None:
+        raise HTTPException(
+            status_code=422,
+            detail="precio_oferta es obligatorio para un producto en oferta",
+        )
+
+    producto.price = datos.price
+    producto.stock = datos.stock
+    producto.precio_oferta = (
+        datos.precio_oferta if producto.en_oferta else None
+    )
+    db.add(
+        AuditoriaAdminDB(
+            usuario_id=admin.id, accion="editar_producto", producto_id=producto.id
+        )
+    )
+    db.commit()
+    db.refresh(producto)
+    return _a_producto(producto)
+
+
+@app.patch("/api/productos/{producto_id}/stock", response_model=Producto)
+@limiter.limit(LIMITE_ADMIN)
+def actualizar_stock(
+    producto_id: int,
+    request: Request,
+    datos: StockActualizar,
+    db: Session = Depends(get_db),
+    admin: UsuarioDB = Depends(requerir_admin),
+) -> Producto:
+    producto = db.get(ProductoDB, producto_id)
+    if producto is None or not producto.activo:
+        raise HTTPException(status_code=404, detail="Producto no encontrado")
+
+    producto.stock = datos.stock
+    db.add(
+        AuditoriaAdminDB(
+            usuario_id=admin.id, accion="editar_stock", producto_id=producto.id
+        )
+    )
+    db.commit()
+    db.refresh(producto)
+    return _a_producto(producto)
+
+
+@app.get("/api/config/whatsapp")
+def configuracion_whatsapp(response: Response) -> dict[str, str | None]:
+    response.headers["Cache-Control"] = "no-store"
+    if len(WHATSAPP_NUMERO) < 8 or len(WHATSAPP_NUMERO) > 15:
+        return {"numero": None}
+    return {"numero": WHATSAPP_NUMERO}
+
+
+@app.post("/api/pedidos", response_model=PedidoCreado, status_code=201)
+@limiter.limit(LIMITE_PEDIDO)
+def crear_pedido(
+    request: Request,
+    datos: PedidoCrear = Body(...),
+    db: Session = Depends(get_db),
+) -> PedidoCreado:
+    if len(WHATSAPP_NUMERO) < 8 or len(WHATSAPP_NUMERO) > 15:
+        raise HTTPException(
+            status_code=503, detail="WhatsApp no está configurado en la tienda"
+        )
+
+    ids = [item.producto_id for item in datos.items]
+    productos = {
+        producto.id: producto
+        for producto in db.scalars(
+            select(ProductoDB).where(
+                ProductoDB.id.in_(ids), ProductoDB.activo.is_(True)
+            )
+        ).all()
+    }
+    if len(productos) != len(ids):
+        raise HTTPException(
+            status_code=404, detail="Uno o más productos ya no están disponibles"
+        )
+
+    for item in datos.items:
+        producto = productos[item.producto_id]
+        if producto.stock < item.cantidad:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Stock insuficiente para {producto.title}: "
+                    f"disponible {producto.stock}, solicitado {item.cantidad}"
+                ),
+            )
+
+    for item in datos.items:
+        resultado = db.execute(
+            update(ProductoDB)
+            .where(
+                ProductoDB.id == item.producto_id,
+                ProductoDB.activo.is_(True),
+                ProductoDB.stock >= item.cantidad,
+            )
+            .values(stock=ProductoDB.stock - item.cantidad)
+        )
+        if resultado.rowcount != 1:
+            db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Stock insuficiente para {productos[item.producto_id].title}; "
+                    "intentá nuevamente"
+                ),
+            )
+
+    detalles = []
+    lineas = ["Hola, quisiera hacer este pedido:"]
+    total = 0.0
+    for item in datos.items:
+        producto = productos[item.producto_id]
+        precio = (
+            producto.precio_oferta
+            if producto.en_oferta and producto.precio_oferta is not None
+            else producto.price
+        )
+        subtotal = round(float(precio) * item.cantidad, 2)
+        total += subtotal
+        lineas.append(f"• {item.cantidad} x {producto.title} — {subtotal:,.2f}")
+        detalles.append(
+            {
+                "producto_id": producto.id,
+                "cantidad": item.cantidad,
+                "precio_unitario": float(precio),
+                "subtotal": subtotal,
+                "titulo": producto.title,
+            }
+        )
+
+    total = round(total, 2)
+    lineas.append(f"Total: {total:,.2f}")
+    if datos.nombre:
+        lineas.append(f"Nombre: {datos.nombre}")
+    texto = "\n".join(lineas)
+
+    codigo = secrets.token_hex(4).upper()
+    while db.scalar(select(PedidoDB).where(PedidoDB.codigo == codigo)) is not None:
+        codigo = secrets.token_hex(4).upper()
+
+    pedido = PedidoDB(
+        codigo=codigo,
+        total=total,
+        estado="pendiente",
+        whatsapp_texto=texto,
+    )
+    db.add(pedido)
+    db.flush()
+    for detalle in detalles:
+        db.add(
+            PedidoDetalleDB(
+                pedido_id=pedido.id,
+                producto_id=detalle["producto_id"],
+                cantidad=detalle["cantidad"],
+                precio_unitario=detalle["precio_unitario"],
+                subtotal=detalle["subtotal"],
+            )
+        )
+    db.commit()
+
+    mensaje = f"{texto}\nCódigo de pedido: {codigo}"
+    return PedidoCreado(
+        codigo=codigo,
+        whatsapp_texto=mensaje,
+        total=total,
+        items=detalles,
+    )
 
 
 @app.delete("/api/productos/{producto_id}", status_code=204)

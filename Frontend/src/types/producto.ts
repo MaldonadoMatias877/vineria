@@ -13,4 +13,5 @@ export interface Producto {
   rating: Valoracion;
   en_oferta?: boolean;
   precio_oferta?: number | null;
+  stock: number;
 }

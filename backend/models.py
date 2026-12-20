@@ -16,6 +16,7 @@ class Producto(BaseModel):
     rating: Valoracion
     en_oferta: bool = False
     precio_oferta: float | None = None
+    stock: int = 0
 
 
 class ProductoCrear(BaseModel):
@@ -27,6 +28,7 @@ class ProductoCrear(BaseModel):
     rating: Valoracion = Field(default_factory=Valoracion)
     en_oferta: bool = False
     precio_oferta: float | None = Field(default=None, gt=0, le=1_000_000)
+    stock: int = Field(default=0, ge=0)
 
     @field_validator("image")
     @classmethod
@@ -97,6 +99,54 @@ class Usuario(BaseModel):
     email: EmailStr
     telefono: str
     es_admin: bool = False
+
+
+class PedidoItem(BaseModel):
+    producto_id: int = Field(gt=0)
+    cantidad: int = Field(gt=0, le=100)
+
+
+class PedidoCrear(BaseModel):
+    items: list[PedidoItem] = Field(min_length=1, max_length=50)
+    nombre: str | None = Field(default=None, max_length=80)
+
+    @field_validator("nombre")
+    @classmethod
+    def limpiar_nombre(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        nombre = valor.strip()
+        return nombre or None
+
+    @model_validator(mode="after")
+    def validar_items_unicos(self) -> "PedidoCrear":
+        ids = [item.producto_id for item in self.items]
+        if len(ids) != len(set(ids)):
+            raise ValueError("No se puede repetir un producto en el pedido")
+        return self
+
+
+class PedidoCreado(BaseModel):
+    codigo: str
+    whatsapp_texto: str
+    total: float
+    items: list[dict[str, object]]
+
+
+class StockActualizar(BaseModel):
+    stock: int = Field(ge=0)
+
+
+class ProductoActualizar(BaseModel):
+    price: float = Field(gt=0, le=1_000_000)
+    stock: int = Field(ge=0)
+    precio_oferta: float | None = Field(default=None, gt=0, le=1_000_000)
+
+    @model_validator(mode="after")
+    def validar_precio_oferta(self) -> "ProductoActualizar":
+        if self.precio_oferta is not None and self.precio_oferta >= self.price:
+            raise ValueError("precio_oferta debe ser menor que price")
+        return self
 
 
 class SesionIniciada(BaseModel):

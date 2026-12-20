@@ -157,10 +157,12 @@ def main() -> None:
                 "precio_oferta": producto["precio_oferta"],
                 "activo": producto.get("activo", True),
             }
+            if producto.get("stock") is not None:
+                valores["stock"] = producto["stock"]
             sentencia = insert(ProductoDB).values(**valores)
             sentencia = sentencia.on_conflict_do_update(
                 index_elements=["id"],
-                set_={k: v for k, v in valores.items() if k != "id"},
+                set_={k: v for k, v in valores.items() if k not in {"id", "stock"}},
             )
             session.execute(sentencia)
 

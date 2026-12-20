@@ -1,4 +1,4 @@
-import { crearLinkWhatsapp } from '../whatsapp';
+import { crearLinkWhatsapp, useNumeroWhatsapp } from '../whatsapp';
 import './Footer.css';
 
 const DIRECCION = '';
@@ -6,7 +6,11 @@ const HORARIOS = '';
 const ZONA = 'Delivery y retiro. Coordinamos por WhatsApp.';
 
 function Footer() {
-  const linkWhatsapp = crearLinkWhatsapp('Hola, quisiera hacer una consulta.');
+  const numeroWhatsapp = useNumeroWhatsapp();
+  const linkWhatsapp = crearLinkWhatsapp(
+    'Hola, quisiera hacer una consulta.',
+    numeroWhatsapp,
+  );
   const anio = new Date().getFullYear();
 
   return (
