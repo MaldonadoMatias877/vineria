@@ -6,7 +6,7 @@ Aplicación de vinilería: frontend React + Vite y backend FastAPI con PostgreSQ
 
 - Node >= 20.19 (o >= 22.12) y pnpm (`corepack enable`).
 - Python 3.11+ con entorno virtual.
-- PostgreSQL con la base de datos `inventarioAndrea` (nombre exacto, con mayúscula).
+- PostgreSQL con la base de datos `inventario_vineria` (nombre exacto).
 
 ## Configuración
 
@@ -20,7 +20,7 @@ Copy-Item Frontend\.env.example Frontend\.env
 En `backend/.env` configurar `DATABASE_URL`:
 
 ```env
-DATABASE_URL=postgresql+psycopg://USUARIO:PASSWORD@127.0.0.1:5432/inventarioAndrea
+DATABASE_URL=postgresql+psycopg://USUARIO:PASSWORD@127.0.0.1:5432/inventario_vineria
 ```
 
 Si el número de WhatsApp sigue siendo el placeholder, los botones permanecen ocultos.
@@ -50,20 +50,23 @@ backend/.venv/bin/pip install -r backend/requirements.txt
 
 ## Base de datos
 
-Si la base no existe, crearla con comillas para conservar la mayúscula:
+Si la base no existe, crearla:
 
 ```powershell
-& "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -c "CREATE DATABASE ""inventarioAndrea"";"
+& "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -c "CREATE DATABASE inventario_vineria;"
 ```
 
-Aplicar la migración inicial y cargar los productos:
+Aplicar las migraciones (solo crean la estructura):
 
 ```powershell
 backend\.venv\Scripts\alembic.exe -c backend\alembic.ini upgrade head
-backend\.venv\Scripts\python.exe backend\seed.py
 ```
 
-En Linux usar `backend/.venv/bin/alembic` y `backend/.venv/bin/python`.
+En Linux usar `backend/.venv/bin/alembic`.
+
+Los productos se gestionan desde el panel de administración; no hay un catálogo
+hardcodeado en el repositorio. El primer usuario registrado queda como administrador
+y puede crearlos desde ahí.
 
 ## Desarrollo
 
@@ -139,14 +142,15 @@ cp backend/.env.example backend/.env
 # editar backend/.env con DATABASE_URL, ALLOWED_ORIGINS y límites
 ```
 
-3. Crear la base `inventarioAndrea`, migrar y cargar productos:
+3. Crear la base `inventario_vineria`, migrar y compilar el frontend:
 
 ```bash
-sudo -u postgres psql -c 'CREATE DATABASE "inventarioAndrea";'
+sudo -u postgres psql -c 'CREATE DATABASE inventario_vineria;'
 backend/.venv/bin/alembic -c backend/alembic.ini upgrade head
-backend/.venv/bin/python backend/seed.py
 pnpm --dir Frontend build
 ```
+
+Luego iniciar sesión en el panel de administración y cargar los productos desde ahí.
 
 4. Instalar el servicio API:
 
