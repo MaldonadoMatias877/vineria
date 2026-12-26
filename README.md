@@ -10,11 +10,10 @@ Aplicación de vinilería: frontend React + Vite y backend FastAPI con PostgreSQ
 
 ## Configuración
 
-Copiar las plantillas de entorno y ajustarlas:
+Copiar la plantilla de entorno del backend y ajustarla (el frontend no requiere variables):
 
 ```powershell
 Copy-Item backend\.env.example backend\.env
-Copy-Item Frontend\.env.example Frontend\.env
 ```
 
 En `backend/.env` configurar `DATABASE_URL`:
@@ -85,6 +84,15 @@ curl.exe http://127.0.0.1:8000/health
 curl.exe http://127.0.0.1:5173/api/productos
 ```
 
+### Pruebas y lint
+
+```powershell
+backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
+backend\.venv\Scripts\python.exe -m pytest backend\tests -q
+pnpm --dir Frontend run lint
+pnpm --dir Frontend run build
+```
+
 ## Autenticación
 
 El token de sesión viaja en una cookie `HttpOnly`, `SameSite=Strict` (y `Secure`
@@ -99,7 +107,9 @@ APP_ENV=production
 ALLOWED_ORIGINS=https://TU_DOMINIO
 ```
 
-Al desplegar esta versión, invalidar los tokens emitidos antes del cambio:
+Ya no se acepta el encabezado `Authorization: Bearer`: toda autenticación se hace
+mediante la cookie de sesión. Si se rota el secreto o se quiere forzar un nuevo
+inicio de sesión, invalidar los tokens activos:
 
 ```sql
 DELETE FROM sesiones;
@@ -185,5 +195,10 @@ sudo certbot renew --dry-run
 - **Permisos**: `chmod 600 backend/.env` en el servidor. Auditar dependencias con `pnpm audit` y `pip-audit`.
 - **Registro**: maneja `IntegrityError` para devolver 409 ante carreras por email duplicado. Si `AUTO_ADMIN_PRIMER_USUARIO=true` (por defecto), el primer usuario registrado en una base vacía se crea como administrador y se inicia su sesión; los siguientes se crean como usuarios normales. Desactivar con `AUTO_ADMIN_PRIMER_USUARIO=false` en producción cuando ya exista un admin (la promoción manual sigue siendo posible por SQL).
 - **Email de bienvenida** (opcional): al registrar un usuario se puede enviar una notificación por SMTP (Gmail). Configurar `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_USE_TLS` y `EMAIL_NOTIFICACIONES=true` en `backend/.env`. Para Gmail usar una **contraseña de aplicación** (requiere 2FA), no la contraseña normal. Si la configuración falta o el envío falla, el registro se completa igual.
-- **Productos**: respuesta con `Cache-Control: public, max-age=60`.
+- **Productos**: respuesta con `Cache-Control: no-store` para que los cambios del
+  panel de administración y las ventas se reflejen sin demora por caché.
+- **Pedidos**: `GET /api/pedidos` y `PATCH /api/pedidos/{id}` permiten al administrador
+  confirmar o cancelar pedidos desde el panel; cancelar devuelve el stock reservado.
+  Los pedidos `pendiente` con más de `PEDIDO_EXPIRA_HORAS` (24 h por defecto) se
+  expiran automáticamente y devuelven su stock al catálogo.
 - **CORS**: configurar `ALLOWED_ORIGINS` con el dominio HTTPS de producción.

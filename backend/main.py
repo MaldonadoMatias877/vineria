@@ -3,7 +3,7 @@ import os
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import Body, BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi import Body, BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -25,6 +25,9 @@ from mailer import enviar_email_bienvenida
 from models import (
     PedidoCreado,
     PedidoCrear,
+    PedidoDetalleVista,
+    PedidoEstadoActualizar,
+    PedidoVista,
     Producto,
     ProductoActualizar,
     ProductoCrear,
@@ -45,11 +48,13 @@ _origenes_configurados = os.getenv("ALLOWED_ORIGINS")
 if ES_PRODUCCION and not _origenes_configurados:
     raise RuntimeError("ALLOWED_ORIGINS es obligatoria cuando APP_ENV=production")
 
-ORIGENES_PERMITIDOS = (
-    [origen.strip() for origen in _origenes_configurados.split(",") if origen.strip()]
-    if _origenes_configurados
-    else _ORIGENES_DEV
-)
+ORIGENES_PERMITIDOS = [
+    origen.strip().rstrip("/")
+    for origen in (
+        _origenes_configurados.split(",") if _origenes_configurados else _ORIGENES_DEV
+    )
+    if origen.strip()
+]
 
 if ES_PRODUCCION and any(
     "localhost" in origen or "127.0.0.1" in origen
@@ -69,11 +74,11 @@ AUTO_ADMIN_PRIMER_USUARIO = os.getenv("AUTO_ADMIN_PRIMER_USUARIO", "true").strip
     "on",
 }
 BLOQUEO_PRIMER_USUARIO = 861001
+PEDIDO_EXPIRA_HORAS = int(os.getenv("PEDIDO_EXPIRA_HORAS", "24"))
 
 COOKIE_SESION = "vineria_sesion"
 RUTA_COOKIE = "/api"
 WHATSAPP_NUMERO = "".join(c for c in os.getenv("WHATSAPP_NUMERO", "") if c.isdigit())
-ORIGENES_NORMALIZADOS = [origen.rstrip("/") for origen in ORIGENES_PERMITIDOS]
 
 
 def _clave_rate_limit(request: Request) -> str:
@@ -86,7 +91,7 @@ def _clave_rate_limit(request: Request) -> str:
 
 
 limiter = Limiter(key_func=_clave_rate_limit)
-app = FastAPI(title="MI API")
+app = FastAPI(title="Vinería API")
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -95,7 +100,7 @@ app.add_middleware(
     allow_origins=ORIGENES_PERMITIDOS,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", "Authorization", "X-CSRF-Token"],
+    allow_headers=["Content-Type"],
 )
 
 
@@ -108,13 +113,13 @@ async def verificar_origen_csrf(request: Request, call_next):
     ):
         origen = request.headers.get("origin")
         if origen is not None:
-            if origen.rstrip("/") not in ORIGENES_NORMALIZADOS:
+            if origen.rstrip("/") not in ORIGENES_PERMITIDOS:
                 return JSONResponse(
                     status_code=403, content={"detail": "Origen no permitido"}
                 )
         else:
             sitio = request.headers.get("sec-fetch-site")
-            if sitio is not None and sitio not in {"same-origin", "none"}:
+            if sitio not in {"same-origin", "none"}:
                 return JSONResponse(
                     status_code=403, content={"detail": "Origen no permitido"}
                 )
@@ -133,14 +138,19 @@ def _crear_hash(password: str) -> str:
 
 
 def _verificar_hash(password: str, almacenado: str) -> bool:
-    salt_hex, digest_hex = almacenado.split("$", 1)
+    try:
+        salt_hex, digest_hex = almacenado.split("$", 1)
+        salt = bytes.fromhex(salt_hex)
+        digest = bytes.fromhex(digest_hex)
+    except (AttributeError, TypeError, ValueError):
+        return False
     calculado = hashlib.pbkdf2_hmac(
         "sha256",
         password.encode("utf-8"),
-        bytes.fromhex(salt_hex),
+        salt,
         _ITERACIONES_HASH,
     )
-    return secrets.compare_digest(calculado, bytes.fromhex(digest_hex))
+    return secrets.compare_digest(calculado, digest)
 
 
 def _hash_token(token: str) -> str:
@@ -173,24 +183,13 @@ def _crear_sesion(db: Session, usuario_id: int) -> str:
     return token
 
 
-def _extraer_bearer(authorization: str | None) -> str:
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Sesión no válida")
-    token = authorization.removeprefix("Bearer ").strip()
-    if not token:
-        raise HTTPException(status_code=401, detail="Sesión no válida")
-    return token
-
-
 def obtener_usuario_actual(
     request: Request,
-    authorization: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ) -> UsuarioDB:
     token = request.cookies.get(COOKIE_SESION)
     if not token:
-        # Compatibilidad temporal con clientes que aún envían Bearer.
-        token = _extraer_bearer(authorization)
+        raise HTTPException(status_code=401, detail="Sesión no válida")
     token_hash = _hash_token(token)
     sesion = db.scalar(
         select(SesionDB).where(
@@ -260,7 +259,7 @@ def listar_productos(
     productos = db.scalars(
         select(ProductoDB).where(ProductoDB.activo.is_(True)).order_by(ProductoDB.id)
     ).all()
-    response.headers["Cache-Control"] = "public, max-age=60"
+    response.headers["Cache-Control"] = "no-store"
     return [_a_producto(producto) for producto in productos]
 
 
@@ -364,6 +363,128 @@ def configuracion_whatsapp(response: Response) -> dict[str, str | None]:
     return {"numero": WHATSAPP_NUMERO}
 
 
+def _restaurar_stock_pedido(db: Session, pedido_id: int) -> None:
+    detalles = db.scalars(
+        select(PedidoDetalleDB).where(PedidoDetalleDB.pedido_id == pedido_id)
+    ).all()
+    for detalle in sorted(detalles, key=lambda item: item.producto_id):
+        db.execute(
+            update(ProductoDB)
+            .where(ProductoDB.id == detalle.producto_id)
+            .values(stock=ProductoDB.stock + detalle.cantidad)
+        )
+
+
+def _expirar_pedidos_pendientes(db: Session) -> None:
+    """Cierra pedidos pendientes sin confirmar y devuelve el stock reservado."""
+    if PEDIDO_EXPIRA_HORAS <= 0:
+        return
+    corte = datetime.now(timezone.utc) - timedelta(hours=PEDIDO_EXPIRA_HORAS)
+    pedidos = db.scalars(
+        select(PedidoDB)
+        .where(PedidoDB.estado == "pendiente", PedidoDB.creado_en < corte)
+        .with_for_update(skip_locked=True)
+    ).all()
+    if not pedidos:
+        return
+
+    for pedido in pedidos:
+        _restaurar_stock_pedido(db, pedido.id)
+        pedido.estado = "expirado"
+        db.add(AuditoriaAdminDB(usuario_id=None, accion="expirar_pedido"))
+    db.commit()
+
+
+def _a_pedido(db: Session, pedido: PedidoDB) -> PedidoVista:
+    detalles = db.scalars(
+        select(PedidoDetalleDB).where(PedidoDetalleDB.pedido_id == pedido.id)
+    ).all()
+    titulos = (
+        {
+            producto.id: producto.title
+            for producto in db.scalars(
+                select(ProductoDB).where(
+                    ProductoDB.id.in_([detalle.producto_id for detalle in detalles])
+                )
+            ).all()
+        }
+        if detalles
+        else {}
+    )
+    return PedidoVista(
+        id=pedido.id,
+        codigo=pedido.codigo,
+        creado_en=pedido.creado_en,
+        total=float(pedido.total),
+        estado=pedido.estado,
+        whatsapp_texto=pedido.whatsapp_texto,
+        items=[
+            PedidoDetalleVista(
+                producto_id=detalle.producto_id,
+                titulo=titulos.get(detalle.producto_id, f"Producto #{detalle.producto_id}"),
+                cantidad=detalle.cantidad,
+                precio_unitario=float(detalle.precio_unitario),
+                subtotal=float(detalle.subtotal),
+            )
+            for detalle in detalles
+        ],
+    )
+
+
+@app.get("/api/pedidos", response_model=list[PedidoVista])
+@limiter.limit(LIMITE_ADMIN)
+def listar_pedidos(
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: UsuarioDB = Depends(requerir_admin),
+) -> list[PedidoVista]:
+    _expirar_pedidos_pendientes(db)
+    pedidos = db.scalars(
+        select(PedidoDB)
+        .order_by(PedidoDB.creado_en.desc(), PedidoDB.id.desc())
+        .limit(100)
+    ).all()
+    return [_a_pedido(db, pedido) for pedido in pedidos]
+
+
+@app.patch("/api/pedidos/{pedido_id}", response_model=PedidoVista)
+@limiter.limit(LIMITE_ADMIN)
+def cambiar_estado_pedido(
+    pedido_id: int,
+    request: Request,
+    datos: PedidoEstadoActualizar,
+    db: Session = Depends(get_db),
+    admin: UsuarioDB = Depends(requerir_admin),
+) -> PedidoVista:
+    pedido = db.get(PedidoDB, pedido_id)
+    if pedido is None:
+        raise HTTPException(status_code=404, detail="Pedido no encontrado")
+    if pedido.estado != "pendiente":
+        raise HTTPException(status_code=409, detail="El pedido ya fue gestionado")
+
+    resultado = db.execute(
+        update(PedidoDB)
+        .where(PedidoDB.id == pedido_id, PedidoDB.estado == "pendiente")
+        .values(estado=datos.estado)
+    )
+    if resultado.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="El pedido ya fue gestionado")
+
+    if datos.estado == "cancelado":
+        _restaurar_stock_pedido(db, pedido_id)
+
+    db.add(
+        AuditoriaAdminDB(
+            usuario_id=admin.id,
+            accion="cancelar_pedido" if datos.estado == "cancelado" else "confirmar_pedido",
+        )
+    )
+    db.commit()
+    db.refresh(pedido)
+    return _a_pedido(db, pedido)
+
+
 @app.post("/api/pedidos", response_model=PedidoCreado, status_code=201)
 @limiter.limit(LIMITE_PEDIDO)
 def crear_pedido(
@@ -371,6 +492,7 @@ def crear_pedido(
     datos: PedidoCrear = Body(...),
     db: Session = Depends(get_db),
 ) -> PedidoCreado:
+    _expirar_pedidos_pendientes(db)
     if len(WHATSAPP_NUMERO) < 8 or len(WHATSAPP_NUMERO) > 15:
         raise HTTPException(
             status_code=503, detail="WhatsApp no está configurado en la tienda"
@@ -401,7 +523,8 @@ def crear_pedido(
                 ),
             )
 
-    for item in datos.items:
+    # Orden fijo de bloqueo de filas: evita deadlocks entre pedidos simultáneos.
+    for item in sorted(datos.items, key=lambda linea: linea.producto_id):
         resultado = db.execute(
             update(ProductoDB)
             .where(
@@ -587,12 +710,9 @@ def ingresar(
 @app.post("/api/salir", status_code=204)
 def salir(
     request: Request,
-    authorization: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ) -> Response:
     token = request.cookies.get(COOKIE_SESION)
-    if not token and authorization and authorization.startswith("Bearer "):
-        token = authorization.removeprefix("Bearer ").strip()
 
     if token:
         sesion = db.scalar(

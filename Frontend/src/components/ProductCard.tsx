@@ -25,7 +25,7 @@ function ProductCard({ producto }: ProductCardProps) {
   );
 
   function alAgregar() {
-    agregar(producto);
+    if (!agregar(producto)) return;
     setAgregado(true);
 
     if (temporizador.current !== null) {

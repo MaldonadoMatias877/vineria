@@ -1,3 +1,6 @@
+from datetime import datetime
+from typing import Literal
+
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 
@@ -131,6 +134,28 @@ class PedidoCreado(BaseModel):
     whatsapp_texto: str
     total: float
     items: list[dict[str, object]]
+
+
+class PedidoDetalleVista(BaseModel):
+    producto_id: int
+    titulo: str
+    cantidad: int
+    precio_unitario: float
+    subtotal: float
+
+
+class PedidoVista(BaseModel):
+    id: int
+    codigo: str
+    creado_en: datetime
+    total: float
+    estado: str
+    whatsapp_texto: str
+    items: list[PedidoDetalleVista]
+
+
+class PedidoEstadoActualizar(BaseModel):
+    estado: Literal["confirmado", "cancelado"]
 
 
 class StockActualizar(BaseModel):

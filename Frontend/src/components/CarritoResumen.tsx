@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useCarrito } from '../carrito/useCarrito';
+import { useCatalogo } from '../catalogo/useCatalogo';
 import { crearPedido } from '../api/pedidos';
 import { formatearPrecio, precioEfectivo } from '../formato';
 import type { Usuario } from '../types/usuario';
@@ -13,6 +14,7 @@ interface CarritoResumenProps {
 function CarritoResumen({ usuario }: CarritoResumenProps) {
   const { items, cantidadTotal, total, cambiarCantidad, quitar, vaciar } =
     useCarrito();
+  const { refrescar } = useCatalogo();
   const numeroWhatsapp = useNumeroWhatsapp();
   const [finalizando, setFinalizando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +34,8 @@ function CarritoResumen({ usuario }: CarritoResumenProps) {
       if (!link) {
         throw new Error('No se pudo armar el enlace de WhatsApp');
       }
+      vaciar();
+      void refrescar();
       window.open(link, '_blank', 'noopener,noreferrer');
     } catch (fallo) {
       setError(fallo instanceof Error ? fallo.message : 'No se pudo crear el pedido');

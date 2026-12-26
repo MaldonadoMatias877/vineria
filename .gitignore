@@ -2,6 +2,7 @@
 node_modules/
 
 # Python
+.venv/
 backend/.venv/
 __pycache__/
 *.py[cod]

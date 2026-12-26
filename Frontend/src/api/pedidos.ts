@@ -1,3 +1,5 @@
+import { leerError } from './error';
+
 const API_BASE = '/api';
 
 export interface ItemPedido {
@@ -18,27 +20,25 @@ export interface PedidoCreado {
   }>;
 }
 
-async function leerError(respuesta: Response): Promise<string> {
-  try {
-    const cuerpo: unknown = await respuesta.json();
-    if (typeof cuerpo === 'object' && cuerpo !== null && 'detail' in cuerpo) {
-      const detalle = (cuerpo as { detail: unknown }).detail;
-      if (typeof detalle === 'string') return detalle;
-      if (Array.isArray(detalle)) {
-        return detalle
-          .map((item) => {
-            if (typeof item === 'object' && item !== null && 'msg' in item) {
-              return String((item as { msg: unknown }).msg);
-            }
-            return 'Dato inválido';
-          })
-          .join('. ');
-      }
-    }
-  } catch {
-    // sin JSON
-  }
-  return `Error ${respuesta.status}`;
+export type EstadoPedido = 'pendiente' | 'confirmado' | 'cancelado' | 'expirado';
+export type NuevoEstadoPedido = Extract<EstadoPedido, 'confirmado' | 'cancelado'>;
+
+export interface PedidoDetalleVista {
+  producto_id: number;
+  titulo: string;
+  cantidad: number;
+  precio_unitario: number;
+  subtotal: number;
+}
+
+export interface PedidoVista {
+  id: number;
+  codigo: string;
+  creado_en: string;
+  total: number;
+  estado: EstadoPedido;
+  whatsapp_texto: string;
+  items: PedidoDetalleVista[];
 }
 
 export async function crearPedido(
@@ -53,8 +53,38 @@ export async function crearPedido(
   });
 
   if (!respuesta.ok) {
-    throw new Error(await leerError(respuesta));
+    throw new Error(await leerError(respuesta, `Error ${respuesta.status}`));
   }
 
   return (await respuesta.json()) as PedidoCreado;
+}
+
+export async function listarPedidos(): Promise<PedidoVista[]> {
+  const respuesta = await fetch(`${API_BASE}/pedidos`, {
+    credentials: 'include',
+  });
+
+  if (!respuesta.ok) {
+    throw new Error(await leerError(respuesta, `Error ${respuesta.status}`));
+  }
+
+  return (await respuesta.json()) as PedidoVista[];
+}
+
+export async function cambiarEstadoPedido(
+  id: number,
+  estado: NuevoEstadoPedido,
+): Promise<PedidoVista> {
+  const respuesta = await fetch(`${API_BASE}/pedidos/${id}`, {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ estado }),
+  });
+
+  if (!respuesta.ok) {
+    throw new Error(await leerError(respuesta, `Error ${respuesta.status}`));
+  }
+
+  return (await respuesta.json()) as PedidoVista;
 }

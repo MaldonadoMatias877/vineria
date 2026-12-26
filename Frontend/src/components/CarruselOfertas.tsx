@@ -1,12 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { obtenerProductos } from '../api/productos';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useCarrito } from '../carrito/useCarrito';
+import { useCatalogo } from '../catalogo/useCatalogo';
 import { formatearPrecio } from '../formato';
 import type { Producto } from '../types/producto';
 import './CarruselOfertas.css';
 
 function CarruselOfertas() {
-  const [ofertas, setOfertas] = useState<Producto[]>([]);
+  const { productos } = useCatalogo();
+  const ofertas = useMemo(
+    () => productos.filter((p) => p.en_oferta && p.precio_oferta != null).slice(0, 4),
+    [productos],
+  );
   const [posicion, setPosicion] = useState(1);
   const [agregadoId, setAgregadoId] = useState<number | null>(null);
   const [pausado, setPausado] = useState(false);
@@ -31,26 +35,6 @@ function CarruselOfertas() {
     prefiereMovimientoReducido.current = window.matchMedia(
       '(prefers-reduced-motion: reduce)',
     ).matches;
-  }, []);
-
-  useEffect(() => {
-    let vigente = true;
-
-    obtenerProductos()
-      .then((productos) => {
-        if (!vigente) return;
-        const enOferta = productos.filter(
-          (p) => p.en_oferta && p.precio_oferta != null,
-        );
-        setOfertas(enOferta.slice(0, 4));
-      })
-      .catch((error: unknown) => {
-        console.error('No se pudieron cargar las ofertas', error);
-      });
-
-    return () => {
-      vigente = false;
-    };
   }, []);
 
   useEffect(
@@ -134,7 +118,7 @@ function CarruselOfertas() {
   }
 
   function alAgregar(producto: Producto) {
-    agregar(producto);
+    if (!agregar(producto)) return;
     setAgregadoId(producto.id);
     if (temporizador.current !== null) {
       window.clearTimeout(temporizador.current);
@@ -283,10 +267,15 @@ function CarruselOfertas() {
                       type="button"
                       className="boton boton--primario oferta-card__agregar"
                       onClick={() => alAgregar(producto)}
+                      disabled={producto.stock <= 0}
                       tabIndex={activa ? undefined : -1}
                       aria-label={`Agregar ${producto.title} al carrito`}
                     >
-                      {agregadoId === producto.id ? 'Agregado ✓' : 'Agregar al carrito'}
+                      {producto.stock <= 0
+                        ? 'Sin stock'
+                        : agregadoId === producto.id
+                          ? 'Agregado ✓'
+                          : 'Agregar al carrito'}
                     </button>
                   </div>
                 </article>

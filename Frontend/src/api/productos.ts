@@ -1,3 +1,4 @@
+import { leerError } from './error';
 import type { Producto } from '../types/producto';
 
 const API_BASE = '/api';
@@ -14,21 +15,8 @@ export interface ProductoNuevo {
   stock: number;
 }
 
-async function leerError(respuesta: Response): Promise<string> {
-  try {
-    const cuerpo: unknown = await respuesta.json();
-    if (typeof cuerpo === 'object' && cuerpo !== null && 'detail' in cuerpo) {
-      const detalle = (cuerpo as { detail: unknown }).detail;
-      if (typeof detalle === 'string') return detalle;
-    }
-  } catch {
-    // sin JSON
-  }
-  return `Error ${respuesta.status}`;
-}
-
 export async function obtenerProductos(): Promise<Producto[]> {
-  const respuesta = await fetch(`${API_BASE}/productos`);
+  const respuesta = await fetch(`${API_BASE}/productos`, { cache: 'no-store' });
 
   if (!respuesta.ok) {
     throw new Error(`Error ${respuesta.status} al consultar los productos`);
@@ -46,7 +34,7 @@ export async function crearProducto(datos: ProductoNuevo): Promise<Producto> {
   });
 
   if (!respuesta.ok) {
-    throw new Error(await leerError(respuesta));
+    throw new Error(await leerError(respuesta, `Error ${respuesta.status}`));
   }
 
   return (await respuesta.json()) as Producto;
@@ -70,7 +58,7 @@ export async function actualizarProducto(
   });
 
   if (!respuesta.ok) {
-    throw new Error(await leerError(respuesta));
+    throw new Error(await leerError(respuesta, `Error ${respuesta.status}`));
   }
 
   return (await respuesta.json()) as Producto;
@@ -85,7 +73,7 @@ export async function actualizarStock(id: number, stock: number): Promise<Produc
   });
 
   if (!respuesta.ok) {
-    throw new Error(await leerError(respuesta));
+    throw new Error(await leerError(respuesta, `Error ${respuesta.status}`));
   }
 
   return (await respuesta.json()) as Producto;
@@ -98,6 +86,6 @@ export async function eliminarProducto(id: number): Promise<void> {
   });
 
   if (!respuesta.ok) {
-    throw new Error(await leerError(respuesta));
+    throw new Error(await leerError(respuesta, `Error ${respuesta.status}`));
   }
 }
