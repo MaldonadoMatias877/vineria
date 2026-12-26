@@ -1,3 +1,4 @@
+import html
 import logging
 import os
 import smtplib
@@ -47,6 +48,7 @@ def enviar_email_bienvenida(destino: str, nombre: str, es_admin: bool) -> None:
     if config is None:
         return
 
+    nombre_seguro = html.escape(nombre)
     tipo_cuenta = "administrador" if es_admin else "cliente"
     asunto = "Tu cuenta en Vinería fue creada"
     texto = (
@@ -55,10 +57,10 @@ def enviar_email_bienvenida(destino: str, nombre: str, es_admin: bool) -> None:
         "Ya podés ingresar con tu email y contraseña.\n\n"
         "Si no realizaste este registro, podés ignorar este mensaje.\n"
     )
-    html = f"""\
+    cuerpo_html = f"""\
 <html>
   <body style="font-family: Arial, sans-serif; color: #2b2b2b; line-height: 1.5;">
-    <h2 style="margin-bottom: 8px;">Hola {nombre},</h2>
+    <h2 style="margin-bottom: 8px;">Hola {nombre_seguro},</h2>
     <p>Tu cuenta <strong>{tipo_cuenta}</strong> en Vinería fue creada correctamente.</p>
     <p>Ya podés ingresar con tu email y contraseña.</p>
     <p style="color: #666; font-size: 14px;">Si no realizaste este registro, podés ignorar este mensaje.</p>
@@ -71,7 +73,7 @@ def enviar_email_bienvenida(destino: str, nombre: str, es_admin: bool) -> None:
     mensaje["From"] = str(config["from"])
     mensaje["To"] = destino
     mensaje.set_content(texto)
-    mensaje.add_alternative(html, subtype="html")
+    mensaje.add_alternative(cuerpo_html, subtype="html")
 
     try:
         with smtplib.SMTP(str(config["host"]), int(config["port"]), timeout=15) as smtp:

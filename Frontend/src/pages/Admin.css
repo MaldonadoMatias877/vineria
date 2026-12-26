@@ -36,6 +36,18 @@
   color: var(--vino-oscuro);
 }
 
+.admin__cabecera-seccion {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.admin__cabecera-seccion .admin__subtitulo {
+  margin: 0;
+}
+
 .admin__panel {
   padding: 24px;
   background: var(--papel);
@@ -244,6 +256,64 @@
 .admin__eliminar:focus-visible {
   outline: 2px solid #a12626;
   outline-offset: 2px;
+}
+
+.admin__guardar:disabled,
+.admin__eliminar:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.admin__pedido-items {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 14px;
+}
+
+.admin__pedido-mensaje {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--texto-suave);
+}
+
+.admin__pedido-mensaje summary {
+  cursor: pointer;
+}
+
+.admin__pedido-mensaje pre {
+  margin: 8px 0 0;
+  padding: 10px;
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  background: var(--crema);
+  white-space: pre-wrap;
+  font: inherit;
+  font-size: 13px;
+}
+
+.admin__estado {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.admin__estado--pendiente {
+  background: #fff4dc;
+  color: #8a5a00;
+}
+
+.admin__estado--confirmado {
+  background: #ecf7ee;
+  color: #1f6b3a;
+}
+
+.admin__estado--cancelado,
+.admin__estado--expirado {
+  background: #fdecec;
+  color: #a12626;
 }
 
 @media (max-width: 800px) {

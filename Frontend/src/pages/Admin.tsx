@@ -5,14 +5,26 @@ import {
   actualizarProducto,
   crearProducto,
   eliminarProducto,
-  obtenerProductos,
 } from '../api/productos';
 import type { ProductoActualizar, ProductoNuevo } from '../api/productos';
+import { cambiarEstadoPedido, listarPedidos } from '../api/pedidos';
+import type { NuevoEstadoPedido, PedidoVista } from '../api/pedidos';
+import { useCatalogo } from '../catalogo/useCatalogo';
 import { formatearPrecio } from '../formato';
 import type { Producto } from '../types/producto';
 import './Admin.css';
 
 const CATEGORIAS = ['Vinos', 'Cervezas', 'Gaseosas', 'Jugos', 'Energizantes'] as const;
+const ETIQUETAS_ESTADO: Record<PedidoVista['estado'], string> = {
+  pendiente: 'Pendiente',
+  confirmado: 'Confirmado',
+  cancelado: 'Cancelado',
+  expirado: 'Expirado',
+};
+const formatearFecha = new Intl.DateTimeFormat('es-AR', {
+  dateStyle: 'short',
+  timeStyle: 'short',
+});
 
 type StockValor = number | '';
 type ProductoNuevoUI = Omit<ProductoNuevo, 'stock'> & { stock: StockValor };
@@ -31,8 +43,14 @@ const FORM_INICIAL: ProductoNuevoUI = {
 };
 
 function Admin() {
-  const [productos, setProductos] = useState<Producto[]>([]);
-  const [cargando, setCargando] = useState(true);
+  const {
+    productos,
+    cargando,
+    error: errorCatalogo,
+    refrescar,
+    reemplazarProducto,
+    quitarProducto,
+  } = useCatalogo();
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [form, setForm] = useState<ProductoNuevoUI>(FORM_INICIAL);
@@ -43,22 +61,46 @@ function Admin() {
     stock: 0,
     precio_oferta: null,
   });
+  const [pedidos, setPedidos] = useState<PedidoVista[]>([]);
+  const [cargandoPedidos, setCargandoPedidos] = useState(true);
+  const [errorPedidos, setErrorPedidos] = useState<string | null>(null);
+  const [procesandoPedidoId, setProcesandoPedidoId] = useState<number | null>(null);
 
-  async function cargarProductos() {
-    setCargando(true);
-    setError(null);
+  async function cargarPedidos() {
+    setErrorPedidos(null);
     try {
-      const datos = await obtenerProductos();
-      setProductos(datos);
+      const datos = await listarPedidos();
+      setPedidos(datos);
     } catch (fallo) {
-      setError(fallo instanceof Error ? fallo.message : 'No se pudieron cargar los productos');
+      setErrorPedidos(
+        fallo instanceof Error ? fallo.message : 'No se pudieron cargar los pedidos',
+      );
     } finally {
-      setCargando(false);
+      setCargandoPedidos(false);
     }
   }
 
   useEffect(() => {
-    void cargarProductos();
+    let vigente = true;
+
+    listarPedidos()
+      .then((datos) => {
+        if (vigente) setPedidos(datos);
+      })
+      .catch((fallo: unknown) => {
+        if (vigente) {
+          setErrorPedidos(
+            fallo instanceof Error ? fallo.message : 'No se pudieron cargar los pedidos',
+          );
+        }
+      })
+      .finally(() => {
+        if (vigente) setCargandoPedidos(false);
+      });
+
+    return () => {
+      vigente = false;
+    };
   }, []);
 
   function actualizarCampo<K extends keyof ProductoNuevoUI>(
@@ -97,7 +139,7 @@ function Admin() {
               : null,
         },
       );
-      setProductos((actual) => [...actual, creado].sort((a, b) => a.id - b.id));
+      reemplazarProducto(creado);
       setForm(FORM_INICIAL);
       setMensaje(`Producto "${creado.title}" creado correctamente.`);
     } catch (fallo) {
@@ -159,9 +201,7 @@ function Admin() {
         stock,
         precio_oferta: producto.en_oferta ? edicion.precio_oferta : null,
       });
-      setProductos((actual) =>
-        actual.map((item) => (item.id === actualizado.id ? actualizado : item)),
-      );
+      reemplazarProducto(actualizado);
       setMensaje(`Producto "${producto.title}" actualizado correctamente.`);
       cancelarEdicion();
     } catch (fallo) {
@@ -179,10 +219,40 @@ function Admin() {
     setMensaje(null);
     try {
       await eliminarProducto(producto.id);
-      setProductos((actual) => actual.filter((p) => p.id !== producto.id));
+      quitarProducto(producto.id);
       setMensaje(`Producto "${producto.title}" eliminado del catálogo.`);
     } catch (fallo) {
       setError(fallo instanceof Error ? fallo.message : 'No se pudo eliminar el producto');
+    }
+  }
+
+  async function alCambiarEstadoPedido(pedido: PedidoVista, estado: NuevoEstadoPedido) {
+    const confirmado = window.confirm(
+      estado === 'cancelado'
+        ? `¿Cancelar el pedido ${pedido.codigo} y devolver el stock?`
+        : `¿Confirmar el pedido ${pedido.codigo}?`,
+    );
+    if (!confirmado) return;
+
+    setErrorPedidos(null);
+    setProcesandoPedidoId(pedido.id);
+    try {
+      const actualizado = await cambiarEstadoPedido(pedido.id, estado);
+      setPedidos((actual) =>
+        actual.map((item) => (item.id === actualizado.id ? actualizado : item)),
+      );
+      setMensaje(
+        estado === 'cancelado'
+          ? `Pedido ${pedido.codigo} cancelado. El stock fue devuelto.`
+          : `Pedido ${pedido.codigo} confirmado.`,
+      );
+      if (estado === 'cancelado') void refrescar();
+    } catch (fallo) {
+      setErrorPedidos(
+        fallo instanceof Error ? fallo.message : 'No se pudo actualizar el pedido',
+      );
+    } finally {
+      setProcesandoPedidoId(null);
     }
   }
 
@@ -200,6 +270,11 @@ function Admin() {
 
       {mensaje && <p className="admin__mensaje admin__mensaje--ok">{mensaje}</p>}
       {error && <p className="admin__mensaje admin__mensaje--error" role="alert">{error}</p>}
+      {errorCatalogo && (
+        <p className="admin__mensaje admin__mensaje--error" role="alert">
+          {errorCatalogo}
+        </p>
+      )}
 
       <section className="admin__panel" aria-labelledby="crear-producto">
         <h2 id="crear-producto" className="admin__subtitulo">Nuevo producto</h2>
@@ -478,6 +553,97 @@ function Admin() {
                           </>
                         )}
                       </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="admin__panel" aria-labelledby="listado-pedidos">
+        <div className="admin__cabecera-seccion">
+          <h2 id="listado-pedidos" className="admin__subtitulo">Pedidos</h2>
+          <button
+            type="button"
+            className="admin__editar"
+            onClick={() => void cargarPedidos()}
+          >
+            Actualizar
+          </button>
+        </div>
+
+        {errorPedidos && (
+          <p className="admin__mensaje admin__mensaje--error" role="alert">
+            {errorPedidos}
+          </p>
+        )}
+
+        {cargandoPedidos ? (
+          <p className="estado">Cargando pedidos…</p>
+        ) : pedidos.length === 0 ? (
+          <p className="estado">Todavía no hay pedidos.</p>
+        ) : (
+          <div className="admin__tabla-wrap">
+            <table className="admin__tabla">
+              <thead>
+                <tr>
+                  <th>Código</th>
+                  <th>Fecha</th>
+                  <th>Detalle</th>
+                  <th>Total</th>
+                  <th>Estado</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {pedidos.map((pedido) => (
+                  <tr key={pedido.id}>
+                    <td>{pedido.codigo}</td>
+                    <td>{formatearFecha.format(new Date(pedido.creado_en))}</td>
+                    <td>
+                      <ul className="admin__pedido-items">
+                        {pedido.items.map((item) => (
+                          <li key={item.producto_id}>
+                            {item.cantidad} × {item.titulo} — {formatearPrecio.format(item.subtotal)}
+                          </li>
+                        ))}
+                      </ul>
+                      <details className="admin__pedido-mensaje">
+                        <summary>Ver mensaje de WhatsApp</summary>
+                        <pre>{pedido.whatsapp_texto}</pre>
+                      </details>
+                    </td>
+                    <td>{formatearPrecio.format(pedido.total)}</td>
+                    <td>
+                      <span className={`admin__estado admin__estado--${pedido.estado}`}>
+                        {ETIQUETAS_ESTADO[pedido.estado]}
+                      </span>
+                    </td>
+                    <td>
+                      {pedido.estado === 'pendiente' ? (
+                        <span className="admin__acciones-tabla">
+                          <button
+                            type="button"
+                            className="admin__guardar"
+                            disabled={procesandoPedidoId === pedido.id}
+                            onClick={() => void alCambiarEstadoPedido(pedido, 'confirmado')}
+                          >
+                            Confirmar
+                          </button>
+                          <button
+                            type="button"
+                            className="admin__eliminar"
+                            disabled={procesandoPedidoId === pedido.id}
+                            onClick={() => void alCambiarEstadoPedido(pedido, 'cancelado')}
+                          >
+                            Cancelar
+                          </button>
+                        </span>
+                      ) : (
+                        '—'
+                      )}
                     </td>
                   </tr>
                 ))}
