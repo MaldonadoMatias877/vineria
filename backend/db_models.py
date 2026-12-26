@@ -1,6 +1,17 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, Numeric, String, Text, func
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -50,6 +61,7 @@ class AuditoriaAdminDB(Base):
     )
     accion: Mapped[str] = mapped_column(String(20), nullable=False)
     producto_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pedido_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     creado_en: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -57,6 +69,12 @@ class AuditoriaAdminDB(Base):
 
 class PedidoDB(Base):
     __tablename__ = "pedidos"
+    __table_args__ = (
+        CheckConstraint(
+            "estado IN ('pendiente', 'confirmado', 'cancelado', 'expirado')",
+            name="ck_pedidos_estado",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     codigo: Mapped[str] = mapped_column(String(20), nullable=False, unique=True, index=True)
@@ -64,7 +82,9 @@ class PedidoDB(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     total: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
-    estado: Mapped[str] = mapped_column(String(20), nullable=False, default="pendiente")
+    estado: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pendiente", server_default="pendiente"
+    )
     whatsapp_texto: Mapped[str] = mapped_column(Text, nullable=False)
 
 

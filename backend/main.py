@@ -306,21 +306,71 @@ def editar_producto(
     db: Session = Depends(get_db),
     admin: UsuarioDB = Depends(requerir_admin),
 ) -> Producto:
-    producto = db.get(ProductoDB, producto_id)
-    if producto is None or not producto.activo:
+    sentencia = select(ProductoDB).where(
+        ProductoDB.id == producto_id, ProductoDB.activo.is_(True)
+    )
+    if datos.stock_esperado is not None:
+        sentencia = sentencia.with_for_update()
+    producto = db.scalar(sentencia)
+    if producto is None:
         raise HTTPException(status_code=404, detail="Producto no encontrado")
 
-    if producto.en_oferta and datos.precio_oferta is None:
+    if datos.stock_esperado is not None and producto.stock != datos.stock_esperado:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"El stock cambió (actual: {producto.stock}); "
+                "recargá el producto e intentá nuevamente"
+            ),
+        )
+
+    nuevo_price = datos.price if datos.price is not None else float(producto.price)
+    nuevo_en_oferta = (
+        datos.en_oferta if datos.en_oferta is not None else producto.en_oferta
+    )
+    if "precio_oferta" in datos.model_fields_set:
+        nuevo_precio_oferta = datos.precio_oferta
+    else:
+        nuevo_precio_oferta = (
+            float(producto.precio_oferta)
+            if producto.precio_oferta is not None
+            else None
+        )
+
+    if datos.precio_oferta is not None and not nuevo_en_oferta:
+        raise HTTPException(
+            status_code=422, detail="precio_oferta requiere en_oferta=true"
+        )
+
+    if not nuevo_en_oferta:
+        nuevo_precio_oferta = None
+    elif nuevo_precio_oferta is None:
         raise HTTPException(
             status_code=422,
             detail="precio_oferta es obligatorio para un producto en oferta",
         )
+    elif nuevo_precio_oferta >= nuevo_price:
+        raise HTTPException(
+            status_code=422, detail="precio_oferta debe ser menor que price"
+        )
 
-    producto.price = datos.price
-    producto.stock = datos.stock
-    producto.precio_oferta = (
-        datos.precio_oferta if producto.en_oferta else None
-    )
+    if datos.title is not None:
+        producto.title = datos.title
+    if datos.description is not None:
+        producto.description = datos.description
+    if datos.category is not None:
+        producto.category = datos.category
+    if datos.image is not None:
+        producto.image = datos.image
+    if datos.rating is not None:
+        producto.rating_rate = datos.rating.rate
+        producto.rating_count = datos.rating.count
+    if datos.stock is not None:
+        producto.stock = datos.stock
+    producto.price = nuevo_price
+    producto.en_oferta = nuevo_en_oferta
+    producto.precio_oferta = nuevo_precio_oferta
+
     db.add(
         AuditoriaAdminDB(
             usuario_id=admin.id, accion="editar_producto", producto_id=producto.id
@@ -340,9 +390,23 @@ def actualizar_stock(
     db: Session = Depends(get_db),
     admin: UsuarioDB = Depends(requerir_admin),
 ) -> Producto:
-    producto = db.get(ProductoDB, producto_id)
-    if producto is None or not producto.activo:
+    sentencia = select(ProductoDB).where(
+        ProductoDB.id == producto_id, ProductoDB.activo.is_(True)
+    )
+    if datos.stock_esperado is not None:
+        sentencia = sentencia.with_for_update()
+    producto = db.scalar(sentencia)
+    if producto is None:
         raise HTTPException(status_code=404, detail="Producto no encontrado")
+
+    if datos.stock_esperado is not None and producto.stock != datos.stock_esperado:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"El stock cambió (actual: {producto.stock}); "
+                "recargá el producto e intentá nuevamente"
+            ),
+        )
 
     producto.stock = datos.stock
     db.add(
@@ -391,7 +455,11 @@ def _expirar_pedidos_pendientes(db: Session) -> None:
     for pedido in pedidos:
         _restaurar_stock_pedido(db, pedido.id)
         pedido.estado = "expirado"
-        db.add(AuditoriaAdminDB(usuario_id=None, accion="expirar_pedido"))
+        db.add(
+            AuditoriaAdminDB(
+                usuario_id=None, accion="expirar_pedido", pedido_id=pedido.id
+            )
+        )
     db.commit()
 
 
@@ -456,6 +524,7 @@ def cambiar_estado_pedido(
     db: Session = Depends(get_db),
     admin: UsuarioDB = Depends(requerir_admin),
 ) -> PedidoVista:
+    _expirar_pedidos_pendientes(db)
     pedido = db.get(PedidoDB, pedido_id)
     if pedido is None:
         raise HTTPException(status_code=404, detail="Pedido no encontrado")
@@ -478,6 +547,7 @@ def cambiar_estado_pedido(
         AuditoriaAdminDB(
             usuario_id=admin.id,
             accion="cancelar_pedido" if datos.estado == "cancelado" else "confirmar_pedido",
+            pedido_id=pedido_id,
         )
     )
     db.commit()
@@ -577,11 +647,14 @@ def crear_pedido(
     while db.scalar(select(PedidoDB).where(PedidoDB.codigo == codigo)) is not None:
         codigo = secrets.token_hex(4).upper()
 
+    # El código va primero: el enlace de WhatsApp recorta mensajes largos y no
+    # debe perder la referencia del pedido.
+    mensaje = f"Código de pedido: {codigo}\n{texto}"
     pedido = PedidoDB(
         codigo=codigo,
         total=total,
         estado="pendiente",
-        whatsapp_texto=texto,
+        whatsapp_texto=mensaje,
     )
     db.add(pedido)
     db.flush()
@@ -597,7 +670,6 @@ def crear_pedido(
         )
     db.commit()
 
-    mensaje = f"{texto}\nCódigo de pedido: {codigo}"
     return PedidoCreado(
         codigo=codigo,
         whatsapp_texto=mensaje,

@@ -1,7 +1,7 @@
 .volver-arriba {
   position: fixed;
   right: 24px;
-  bottom: 92px;
+  bottom: 24px;
   z-index: 20;
   display: inline-flex;
   align-items: center;
@@ -44,7 +44,7 @@
 @media (max-width: 640px) {
   .volver-arriba {
     right: 16px;
-    bottom: 78px;
+    bottom: 16px;
     width: 40px;
     height: 40px;
   }

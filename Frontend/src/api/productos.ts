@@ -41,9 +41,16 @@ export async function crearProducto(datos: ProductoNuevo): Promise<Producto> {
 }
 
 export interface ProductoActualizar {
-  price: number;
-  stock: number;
-  precio_oferta: number | null;
+  title?: string;
+  price?: number;
+  description?: string;
+  category?: string;
+  image?: string;
+  rating?: { rate: number; count: number };
+  en_oferta?: boolean;
+  precio_oferta?: number | null;
+  stock?: number;
+  stock_esperado?: number;
 }
 
 export async function actualizarProducto(
@@ -64,12 +71,16 @@ export async function actualizarProducto(
   return (await respuesta.json()) as Producto;
 }
 
-export async function actualizarStock(id: number, stock: number): Promise<Producto> {
+export async function actualizarStock(
+  id: number,
+  stock: number,
+  stockEsperado?: number,
+): Promise<Producto> {
   const respuesta = await fetch(`${API_BASE}/productos/${id}/stock`, {
     method: 'PATCH',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ stock }),
+    body: JSON.stringify({ stock, stock_esperado: stockEsperado }),
   });
 
   if (!respuesta.ok) {

@@ -11,6 +11,12 @@ function CarruselOfertas() {
     () => productos.filter((p) => p.en_oferta && p.precio_oferta != null).slice(0, 4),
     [productos],
   );
+  // Cambiar la cantidad de ofertas reinicia el carrusel: si `posicion` quedara
+  // por encima del nuevo total, la pista se saldría de rango y el avance se detendría.
+  return <CarruselContenido key={ofertas.length} ofertas={ofertas} />;
+}
+
+function CarruselContenido({ ofertas }: { ofertas: Producto[] }) {
   const [posicion, setPosicion] = useState(1);
   const [agregadoId, setAgregadoId] = useState<number | null>(null);
   const [pausado, setPausado] = useState(false);

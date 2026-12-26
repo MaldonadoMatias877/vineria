@@ -10,6 +10,7 @@ const MENSAJE_ERROR =
 export function CatalogoProvider({ children }: { children: ReactNode }) {
   const [productos, setProductos] = useState<Producto[]>([]);
   const [cargando, setCargando] = useState(true);
+  const [refrescando, setRefrescando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -31,8 +32,10 @@ export function CatalogoProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Refrescar no cambia `cargando`: así la grilla, el carrito y el carrusel
+  // conservan su estado mientras se traen los datos actualizados.
   const refrescar = useCallback(async () => {
-    setCargando(true);
+    setRefrescando(true);
     setError(null);
     try {
       const datos = await obtenerProductos();
@@ -40,7 +43,7 @@ export function CatalogoProvider({ children }: { children: ReactNode }) {
     } catch {
       setError(MENSAJE_ERROR);
     } finally {
-      setCargando(false);
+      setRefrescando(false);
     }
   }, []);
 
@@ -60,12 +63,21 @@ export function CatalogoProvider({ children }: { children: ReactNode }) {
     () => ({
       productos,
       cargando,
+      refrescando,
       error,
       refrescar,
       reemplazarProducto,
       quitarProducto,
     }),
-    [productos, cargando, error, refrescar, reemplazarProducto, quitarProducto],
+    [
+      productos,
+      cargando,
+      refrescando,
+      error,
+      refrescar,
+      reemplazarProducto,
+      quitarProducto,
+    ],
   );
 
   return (
