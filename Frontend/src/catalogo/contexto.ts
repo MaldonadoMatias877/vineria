@@ -4,6 +4,7 @@ import type { Producto } from '../types/producto';
 export interface CatalogoContextValue {
   productos: Producto[];
   cargando: boolean;
+  refrescando: boolean;
   error: string | null;
   refrescar: () => Promise<void>;
   reemplazarProducto: (producto: Producto) => void;

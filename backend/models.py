@@ -22,6 +22,26 @@ class Producto(BaseModel):
     stock: int = 0
 
 
+def _validar_imagen(valor: str) -> str:
+    imagen = valor.strip()
+    if not imagen.startswith("/imagenes/"):
+        raise ValueError("La imagen debe ser una ruta relativa bajo /imagenes/")
+    if ".." in imagen or not imagen.lower().endswith(
+        (".webp", ".png", ".jpg", ".jpeg")
+    ):
+        raise ValueError("Ruta de imagen no válida")
+    return imagen
+
+
+def _validar_oferta(en_oferta: bool, price: float, precio_oferta: float | None) -> None:
+    if precio_oferta is None:
+        return
+    if not en_oferta:
+        raise ValueError("precio_oferta requiere en_oferta=true")
+    if precio_oferta >= price:
+        raise ValueError("precio_oferta debe ser menor que price")
+
+
 class ProductoCrear(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     price: float = Field(gt=0, le=1_000_000)
@@ -36,23 +56,11 @@ class ProductoCrear(BaseModel):
     @field_validator("image")
     @classmethod
     def validar_imagen(cls, valor: str) -> str:
-        imagen = valor.strip()
-        if not imagen.startswith("/imagenes/"):
-            raise ValueError("La imagen debe ser una ruta relativa bajo /imagenes/")
-        if ".." in imagen or not imagen.lower().endswith(
-            (".webp", ".png", ".jpg", ".jpeg")
-        ):
-            raise ValueError("Ruta de imagen no válida")
-        return imagen
+        return _validar_imagen(valor)
 
     @model_validator(mode="after")
     def validar_oferta(self) -> "ProductoCrear":
-        if self.precio_oferta is None:
-            return self
-        if not self.en_oferta:
-            raise ValueError("precio_oferta requiere en_oferta=true")
-        if self.precio_oferta >= self.price:
-            raise ValueError("precio_oferta debe ser menor que price")
+        _validar_oferta(self.en_oferta, self.price, self.precio_oferta)
         return self
 
 
@@ -160,17 +168,42 @@ class PedidoEstadoActualizar(BaseModel):
 
 class StockActualizar(BaseModel):
     stock: int = Field(ge=0)
+    stock_esperado: int | None = Field(default=None, ge=0)
 
 
 class ProductoActualizar(BaseModel):
-    price: float = Field(gt=0, le=1_000_000)
-    stock: int = Field(ge=0)
+    title: str | None = Field(default=None, min_length=1, max_length=120)
+    price: float | None = Field(default=None, gt=0, le=1_000_000)
+    description: str | None = Field(default=None, min_length=1, max_length=2000)
+    category: str | None = Field(default=None, min_length=1, max_length=60)
+    image: str | None = Field(default=None, min_length=1, max_length=255)
+    rating: Valoracion | None = None
+    en_oferta: bool | None = None
     precio_oferta: float | None = Field(default=None, gt=0, le=1_000_000)
+    stock: int | None = Field(default=None, ge=0)
+    stock_esperado: int | None = Field(default=None, ge=0)
+
+    @field_validator("title", "description", "category")
+    @classmethod
+    def limpiar_texto(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        limpio = valor.strip()
+        if not limpio:
+            raise ValueError("El campo no puede estar vacío")
+        return limpio
+
+    @field_validator("image")
+    @classmethod
+    def validar_imagen(cls, valor: str | None) -> str | None:
+        return None if valor is None else _validar_imagen(valor)
 
     @model_validator(mode="after")
     def validar_precio_oferta(self) -> "ProductoActualizar":
-        if self.precio_oferta is not None and self.precio_oferta >= self.price:
-            raise ValueError("precio_oferta debe ser menor que price")
+        if self.en_oferta is False and self.precio_oferta is not None:
+            raise ValueError("precio_oferta requiere en_oferta=true")
+        if self.price is not None:
+            _validar_oferta(True, self.price, self.precio_oferta)
         return self
 
 

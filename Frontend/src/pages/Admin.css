@@ -136,6 +136,8 @@
 .admin__form-acciones {
   grid-column: 1 / -1;
   display: flex;
+  align-items: center;
+  gap: 10px;
   justify-content: flex-start;
   padding-top: 8px;
 }
@@ -182,19 +184,8 @@
   flex-shrink: 0;
 }
 
-.admin__editar-input {
-  width: 100%;
-  min-width: 88px;
-  padding: 6px 8px;
-  border: 1px solid var(--borde);
-  border-radius: 8px;
-  font: inherit;
-  font-size: 14px;
-}
-
-.admin__editar-input--stock {
-  min-width: 64px;
-  width: 72px;
+.admin__fila--editando {
+  background: var(--vino-suave);
 }
 
 .admin__acciones-tabla {
@@ -258,8 +249,10 @@
   outline-offset: 2px;
 }
 
+.admin__editar:disabled,
 .admin__guardar:disabled,
-.admin__eliminar:disabled {
+.admin__eliminar:disabled,
+.admin__cancelar:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }

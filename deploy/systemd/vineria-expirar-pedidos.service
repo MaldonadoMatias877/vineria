@@ -1,0 +1,16 @@
+[Unit]
+Description=Vinería: expirar pedidos pendientes y devolver stock
+After=network.target postgresql.service
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/vineria
+EnvironmentFile=/var/www/vineria/backend/.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+UMask=0077
+ExecStart=/var/www/vineria/backend/.venv/bin/python /var/www/vineria/backend/expirar_pedidos.py
+
+[Install]
+WantedBy=multi-user.target

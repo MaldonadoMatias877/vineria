@@ -1,12 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  actualizarProducto,
-  crearProducto,
-  eliminarProducto,
-} from '../api/productos';
-import type { ProductoActualizar, ProductoNuevo } from '../api/productos';
+import { actualizarProducto, crearProducto, eliminarProducto } from '../api/productos';
+import type { ProductoNuevo } from '../api/productos';
 import { cambiarEstadoPedido, listarPedidos } from '../api/pedidos';
 import type { NuevoEstadoPedido, PedidoVista } from '../api/pedidos';
 import { useCatalogo } from '../catalogo/useCatalogo';
@@ -28,7 +24,6 @@ const formatearFecha = new Intl.DateTimeFormat('es-AR', {
 
 type StockValor = number | '';
 type ProductoNuevoUI = Omit<ProductoNuevo, 'stock'> & { stock: StockValor };
-type ProductoActualizarUI = Omit<ProductoActualizar, 'stock'> & { stock: StockValor };
 
 const FORM_INICIAL: ProductoNuevoUI = {
   title: '',
@@ -46,6 +41,7 @@ function Admin() {
   const {
     productos,
     cargando,
+    refrescando,
     error: errorCatalogo,
     refrescar,
     reemplazarProducto,
@@ -56,11 +52,7 @@ function Admin() {
   const [form, setForm] = useState<ProductoNuevoUI>(FORM_INICIAL);
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [editandoId, setEditandoId] = useState<number | null>(null);
-  const [edicion, setEdicion] = useState<ProductoActualizarUI>({
-    price: 0,
-    stock: 0,
-    precio_oferta: null,
-  });
+  const [stockEsperado, setStockEsperado] = useState<number | null>(null);
   const [pedidos, setPedidos] = useState<PedidoVista[]>([]);
   const [cargandoPedidos, setCargandoPedidos] = useState(true);
   const [errorPedidos, setErrorPedidos] = useState<string | null>(null);
@@ -68,6 +60,7 @@ function Admin() {
 
   async function cargarPedidos() {
     setErrorPedidos(null);
+    setCargandoPedidos(true);
     try {
       const datos = await listarPedidos();
       setPedidos(datos);
@@ -110,40 +103,80 @@ function Admin() {
     setForm((actual) => ({ ...actual, [campo]: valor }));
   }
 
-  async function alCrear(evento: FormEvent<HTMLFormElement>) {
+  async function alGuardar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     setError(null);
     setMensaje(null);
 
     const stock = form.stock;
-    if (typeof stock !== 'number' || !Number.isInteger(stock) || stock <= 0) {
-      setError('Ingresá un stock mayor que 0 para crear el producto.');
+    if (
+      typeof stock !== 'number' ||
+      !Number.isInteger(stock) ||
+      (editandoId === null ? stock <= 0 : stock < 0)
+    ) {
+      setError(
+        editandoId === null
+          ? 'Ingresá un stock mayor que 0 para crear el producto.'
+          : 'Ingresá un stock válido (entero mayor o igual a 0).',
+      );
       return;
     }
 
-    setGuardando(true);
+    const price = Number(form.price);
+    if (!Number.isFinite(price) || price <= 0) {
+      setError('Ingresá un precio válido (mayor que 0).');
+      return;
+    }
 
+    const precioOferta =
+      form.en_oferta && form.precio_oferta != null && form.precio_oferta !== 0
+        ? Number(form.precio_oferta)
+        : null;
+    if (
+      form.en_oferta &&
+      (precioOferta == null || !Number.isFinite(precioOferta) || precioOferta <= 0)
+    ) {
+      setError('Ingresá un precio de oferta válido (mayor que 0).');
+      return;
+    }
+    if (form.en_oferta && precioOferta != null && precioOferta >= price) {
+      setError('El precio de oferta debe ser menor que el precio normal.');
+      return;
+    }
+
+    const datos = {
+      title: form.title.trim(),
+      price,
+      description: form.description.trim(),
+      category: form.category.trim(),
+      image: form.image.trim(),
+      rating: {
+        rate: Number(form.rating.rate),
+        count: Math.trunc(Number(form.rating.count)),
+      },
+      en_oferta: form.en_oferta,
+      precio_oferta: precioOferta,
+      stock,
+    };
+
+    setGuardando(true);
     try {
-      const creado = await crearProducto(
-        {
-          ...form,
-          stock,
-          title: form.title.trim(),
-          description: form.description.trim(),
-          category: form.category.trim(),
-          image: form.image.trim(),
-          price: Number(form.price),
-          precio_oferta:
-            form.en_oferta && form.precio_oferta != null && form.precio_oferta !== 0
-              ? Number(form.precio_oferta)
-              : null,
-        },
-      );
-      reemplazarProducto(creado);
-      setForm(FORM_INICIAL);
-      setMensaje(`Producto "${creado.title}" creado correctamente.`);
+      if (editandoId === null) {
+        const creado = await crearProducto(datos);
+        reemplazarProducto(creado);
+        setForm(FORM_INICIAL);
+        setMensaje(`Producto "${creado.title}" creado correctamente.`);
+      } else {
+        const actualizado = await actualizarProducto(editandoId, {
+          ...datos,
+          stock_esperado: stockEsperado ?? undefined,
+        });
+        reemplazarProducto(actualizado);
+        cancelarEdicion();
+        setMensaje(`Producto "${actualizado.title}" actualizado correctamente.`);
+      }
     } catch (fallo) {
-      setError(fallo instanceof Error ? fallo.message : 'No se pudo crear el producto');
+      setError(fallo instanceof Error ? fallo.message : 'No se pudo guardar el producto');
     } finally {
       setGuardando(false);
     }
@@ -153,60 +186,25 @@ function Admin() {
     setError(null);
     setMensaje(null);
     setEditandoId(producto.id);
-    setEdicion({
+    setStockEsperado(producto.stock);
+    setForm({
+      title: producto.title,
       price: producto.price,
+      description: producto.description,
+      category: producto.category,
+      image: producto.image,
+      rating: { ...producto.rating },
+      en_oferta: producto.en_oferta ?? false,
+      precio_oferta: producto.en_oferta ? producto.precio_oferta ?? null : null,
       stock: producto.stock,
-      precio_oferta: producto.en_oferta ? producto.precio_oferta ?? 0 : null,
     });
+    window.scrollTo({ top: 0 });
   }
 
   function cancelarEdicion() {
     setEditandoId(null);
-    setEdicion({ price: 0, stock: 0, precio_oferta: null });
-  }
-
-  async function guardarEdicion(producto: Producto) {
-    if (!Number.isFinite(edicion.price) || edicion.price <= 0) {
-      setError('Ingresá un precio válido (mayor que 0).');
-      return;
-    }
-    const stock = edicion.stock === '' ? 0 : edicion.stock;
-    if (!Number.isInteger(stock) || stock < 0) {
-      setError('Ingresá un stock válido (entero mayor o igual a 0).');
-      return;
-    }
-    if (
-      producto.en_oferta &&
-      (edicion.precio_oferta == null ||
-        !Number.isFinite(edicion.precio_oferta) ||
-        edicion.precio_oferta <= 0)
-    ) {
-      setError('Ingresá un precio de oferta válido (mayor que 0).');
-      return;
-    }
-    if (
-      producto.en_oferta &&
-      edicion.precio_oferta != null &&
-      edicion.precio_oferta >= edicion.price
-    ) {
-      setError('El precio de oferta debe ser menor que el precio normal.');
-      return;
-    }
-
-    setError(null);
-    setMensaje(null);
-    try {
-      const actualizado = await actualizarProducto(producto.id, {
-        price: edicion.price,
-        stock,
-        precio_oferta: producto.en_oferta ? edicion.precio_oferta : null,
-      });
-      reemplazarProducto(actualizado);
-      setMensaje(`Producto "${producto.title}" actualizado correctamente.`);
-      cancelarEdicion();
-    } catch (fallo) {
-      setError(fallo instanceof Error ? fallo.message : 'No se pudo actualizar el producto');
-    }
+    setStockEsperado(null);
+    setForm(FORM_INICIAL);
   }
 
   async function alEliminar(producto: Producto) {
@@ -220,6 +218,7 @@ function Admin() {
     try {
       await eliminarProducto(producto.id);
       quitarProducto(producto.id);
+      if (editandoId === producto.id) cancelarEdicion();
       setMensaje(`Producto "${producto.title}" eliminado del catálogo.`);
     } catch (fallo) {
       setError(fallo instanceof Error ? fallo.message : 'No se pudo eliminar el producto');
@@ -276,9 +275,11 @@ function Admin() {
         </p>
       )}
 
-      <section className="admin__panel" aria-labelledby="crear-producto">
-        <h2 id="crear-producto" className="admin__subtitulo">Nuevo producto</h2>
-        <form className="admin__form" onSubmit={alCrear}>
+      <section className="admin__panel" aria-labelledby="formulario-producto">
+        <h2 id="formulario-producto" className="admin__subtitulo">
+          {editandoId === null ? 'Nuevo producto' : `Editar producto #${editandoId}`}
+        </h2>
+        <form className="admin__form" onSubmit={alGuardar}>
           <label className="campo">
             <span>Nombre</span>
             <input
@@ -409,14 +410,38 @@ function Admin() {
 
           <div className="admin__form-acciones">
             <button type="submit" className="boton boton--primario" disabled={guardando}>
-              {guardando ? 'Guardando…' : 'Crear producto'}
+              {guardando
+                ? 'Guardando…'
+                : editandoId === null
+                  ? 'Crear producto'
+                  : 'Guardar cambios'}
             </button>
+            {editandoId !== null && (
+              <button
+                type="button"
+                className="admin__cancelar"
+                onClick={cancelarEdicion}
+                disabled={guardando}
+              >
+                Cancelar edición
+              </button>
+            )}
           </div>
         </form>
       </section>
 
       <section className="admin__panel" aria-labelledby="listado-productos">
-        <h2 id="listado-productos" className="admin__subtitulo">Productos activos</h2>
+        <div className="admin__cabecera-seccion">
+          <h2 id="listado-productos" className="admin__subtitulo">Productos activos</h2>
+          <button
+            type="button"
+            className="admin__editar"
+            onClick={() => void refrescar()}
+            disabled={refrescando}
+          >
+            {refrescando ? 'Actualizando…' : 'Actualizar catálogo'}
+          </button>
+        </div>
         {cargando ? (
           <p className="estado">Cargando productos…</p>
         ) : productos.length === 0 ? (
@@ -437,7 +462,12 @@ function Admin() {
               </thead>
               <tbody>
                 {productos.map((producto) => (
-                  <tr key={producto.id}>
+                  <tr
+                    key={producto.id}
+                    className={
+                      editandoId === producto.id ? 'admin__fila--editando' : undefined
+                    }
+                  >
                     <td>{producto.id}</td>
                     <td>
                       <div className="admin__producto">
@@ -446,112 +476,29 @@ function Admin() {
                       </div>
                     </td>
                     <td>{producto.category}</td>
+                    <td>{formatearPrecio.format(producto.price)}</td>
                     <td>
-                      {editandoId === producto.id ? (
-                        <input
-                          className="admin__editar-input"
-                          type="number"
-                          min={1}
-                          step="0.01"
-                          value={edicion.price}
-                          onChange={(e) =>
-                            setEdicion((actual) => ({
-                              ...actual,
-                              price: Number(e.target.value),
-                            }))
-                          }
-                          aria-label={`Precio de ${producto.title}`}
-                        />
-                      ) : (
-                        formatearPrecio.format(producto.price)
-                      )}
+                      {producto.en_oferta && producto.precio_oferta != null
+                        ? formatearPrecio.format(producto.precio_oferta)
+                        : '—'}
                     </td>
-                    <td>
-                      {editandoId === producto.id && producto.en_oferta ? (
-                        <input
-                          className="admin__editar-input"
-                          type="number"
-                          min={1}
-                          step="0.01"
-                          value={edicion.precio_oferta ?? ''}
-                          onChange={(e) =>
-                            setEdicion((actual) => ({
-                              ...actual,
-                              precio_oferta:
-                                e.target.value === '' ? null : Number(e.target.value),
-                            }))
-                          }
-                          aria-label={`Precio de oferta de ${producto.title}`}
-                        />
-                      ) : producto.en_oferta && producto.precio_oferta != null ? (
-                        formatearPrecio.format(producto.precio_oferta)
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td>
-                      {editandoId === producto.id ? (
-                        <input
-                          className="admin__editar-input admin__editar-input--stock"
-                          type="number"
-                          min={0}
-                          step="1"
-                          value={edicion.stock}
-                          onFocus={() => {
-                            if (edicion.stock === 0) {
-                              setEdicion((actual) => ({ ...actual, stock: '' }));
-                            }
-                          }}
-                          onChange={(e) =>
-                            setEdicion((actual) => ({
-                              ...actual,
-                              stock:
-                                e.target.value === '' ? '' : Number(e.target.value),
-                            }))
-                          }
-                          aria-label={`Stock de ${producto.title}`}
-                        />
-                      ) : (
-                        producto.stock
-                      )}
-                    </td>
+                    <td>{producto.stock}</td>
                     <td>
                       <span className="admin__acciones-tabla">
-                        {editandoId === producto.id ? (
-                          <>
-                            <button
-                              type="button"
-                              className="admin__guardar"
-                              onClick={() => void guardarEdicion(producto)}
-                            >
-                              Guardar
-                            </button>
-                            <button
-                              type="button"
-                              className="admin__cancelar"
-                              onClick={cancelarEdicion}
-                            >
-                              Cancelar
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              className="admin__editar"
-                              onClick={() => comenzarEdicion(producto)}
-                            >
-                              Editar
-                            </button>
-                            <button
-                              type="button"
-                              className="admin__eliminar"
-                              onClick={() => void alEliminar(producto)}
-                            >
-                              Eliminar
-                            </button>
-                          </>
-                        )}
+                        <button
+                          type="button"
+                          className="admin__editar"
+                          onClick={() => comenzarEdicion(producto)}
+                        >
+                          Editar
+                        </button>
+                        <button
+                          type="button"
+                          className="admin__eliminar"
+                          onClick={() => void alEliminar(producto)}
+                        >
+                          Eliminar
+                        </button>
                       </span>
                     </td>
                   </tr>
