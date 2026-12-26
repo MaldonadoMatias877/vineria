@@ -51,6 +51,7 @@ function ProductCard({ producto }: ProductCardProps) {
           src={producto.image}
           alt={producto.title}
           loading="lazy"
+          decoding="async"
           width="200"
           height="200"
         />
